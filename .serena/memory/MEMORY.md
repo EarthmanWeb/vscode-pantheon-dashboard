@@ -11,8 +11,8 @@ The write_memory hook warns when these are violated; trim on the warning.
 
 ## Response & Style
 
-- [Response Format](feedback/FEEDBACK_RESPONSE_FORMAT.md) — no conversational language, use functional/direct phrasing only
-- [Read docs = list memories](feedback/FEEDBACK_READ_DOCS_MEANS_LIST.md) — "read the docs" means check MEMORY.md and use Serena to list_memories, not external docs
+- [Response Format](Linked/vscode-pantheon-dashboard/memory/feedback/FEEDBACK_RESPONSE_FORMAT.md) — no conversational language, use functional/direct phrasing only
+- [Read docs = list memories](Linked/vscode-pantheon-dashboard/memory/feedback/FEEDBACK_READ_DOCS_MEANS_LIST.md) — "read the docs" means check MEMORY.md and use Serena to list_memories, not external docs
 - [Commit prefixes](feedback/FEEDBACK_COMMIT_PREFIXES.md) — `<type>: <change>` (no version suffix; patch auto-bumped by pre-commit hook); never "Bump version to …" subjects
 
 ## Features
@@ -28,7 +28,7 @@ The write_memory hook warns when these are violated; trim on the warning.
 
 ## Reference
 
-- [Memory Maintenance](ref/REF_MEMORY_MAINTENANCE.md) — how memories are created & maintained (discovery model, style, add/update threshold, maintenance actions)
+- [Memory Maintenance](Linked/vscode-pantheon-dashboard/memory/ref/REF_MEMORY_MAINTENANCE.md) — how memories are created & maintained (discovery model, style, add/update threshold, maintenance actions)
 
 ## Architecture
 

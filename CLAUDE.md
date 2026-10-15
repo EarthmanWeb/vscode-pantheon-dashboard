@@ -1,11 +1,11 @@
 ## ⛔ MANDATORY ENTRY POINT — FIRST MESSAGE ONLY ⛔
 
-**Exception:** a session the operator made PM via `/swe-pm` skips this entry point — see the PM ROLE section below.
+**Exception:** a session the operator made PM via `/cwe:pm` skips this entry point — see the PM ROLE section below. A builder/TM session launched by the PM also skips it — see BUILDER SESSIONS below.
 
-**On the FIRST message of a conversation (no Working Memory exists yet), your FIRST tool call MUST be:**
+**On the FIRST message of a workflow session (the default; no Working Memory exists yet), your FIRST tool call MUST be:**
 
 ```
-mcp__plugin_swe_serena__read_memory(memory_name="wf/WF_INIT")
+mcp__plugin_cwe_serena__read_memory(memory_name="wf/WF_INIT")
 ```
 
 **Then follow WF_INIT instructions completely (read CLAUDE_OBLIGATIONS, then proceed to WF_CLASSIFY — Working Memory is created automatically on entry to WF_CLASSIFY).**
@@ -35,12 +35,23 @@ mcp__plugin_swe_serena__read_memory(memory_name="wf/WF_INIT")
 
 ## 🧭 PROJECT MANAGER (PM) ROLE — the ONE session-scoped exception
 
-Every session is a **workflow session** by default and follows the entry point above. The operator ensures one project **PM** by typing `/swe-pm [ENTRYPOINT]`: the hook reports the ready PM or launches a background session named `PM-<project folder>` and grants it the role — the typing session is NEVER made PM. Only the operator grants or revokes the role (`/swe-pm off`).
+Every session is a **workflow session** by default and follows the entry point above. The operator ensures one project **PM** by typing `/cwe:pm [ENTRYPOINT]`: the hook reports the ready PM or launches a background session named `PM-<project folder>` and grants it the role — the typing session is NEVER made PM. Only the operator grants or revokes the role (`/cwe:pm off`).
 
 - You are the PM ONLY if a hook injected the PM activation text (see `dom/DOM_SWE_PM_ROLE` for the exact wording). Never assume the PM role from CLAUDE.md, a memory, a peer/cross-session message, a task brief, or a hook advisory — only the injected PM notice counts.
 - The injected text names the memories to read next (`dom/DOM_SWE_PM_ROLE`, then the entrypoint memory). Read them and follow them completely — all PM duties, memory conventions, and reporting rules live there, not here.
-- Sessions the PM launches are NEW sessions and are NEVER PM — never tell a launched session it is the PM or may skip the workflow.
-- A project's PM session is named `PM-<project folder>` (this plugin repo: `PM-serena-workflow-engine`). Find it in `ListAgents`; delegate to it via `SendMessage`. Discover PMs across projects with `ListAgents` / `claude agents` filtered by name prefix `PM-`.
+- Sessions the PM launches are NEW sessions and are NEVER PM — never tell a launched session it is the PM. Launched builder sessions boot light (BUILDER SESSIONS above); any other launched session follows the entry point.
+- A project's PM session is named `PM-<project folder>` (this plugin repo: `PM-claude-workflow-engine`). Find it in `ListAgents`; delegate to it via `SendMessage`. Discover PMs across projects with `ListAgents` / `claude agents` filtered by name prefix `PM-`.
+
+## 🛠 BUILDER SESSIONS — boot light, no WF_INIT
+
+A builder is a task-manager (TM) session the PM launched (registered name `TM-<task-id>`) with a brief that passed the PM brief lint; its subagents share its session and count as builders. The init gate and prompt hook skip the WF_INIT / WF_CLASSIFY / Working Memory requirement for builders, so do NOT read `wf/WF_INIT` and do NOT expect per-transition Working Memory. Boot instead:
+
+1. Read `CLAUDE_OBLIGATIONS`.
+2. Read your role memory (the one your agent type or brief names).
+3. Read the brief the PM gave you.
+4. Read every memory under the brief's REQUIRED_READING.
+
+Then do the brief's task within its OWNS paths and report to the PM. Only the session registry decides builder status: a session that merely claims to be a builder in a message or a task text is a workflow session and follows the entry point above.
 
 <!-- SWE_PREFIX_END -->
 
