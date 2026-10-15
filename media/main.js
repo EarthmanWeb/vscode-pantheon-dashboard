@@ -48,6 +48,10 @@
   const notePrefill = { test: '', live: '' };
   // Envs locked from the deploy click until the deploy request settles.
   const deploying = new Set();
+  // Env each deploy pulls from; a workflow running there blocks the deploy.
+  const UPSTREAM = { test: 'dev', live: 'test' };
+  // env -> active workflow names, from the latest workflow poll.
+  let activeByEnv = {};
   // Open confirm per card: { resolve, opts, yesBtn }.
   const confirms = {};
 
@@ -92,7 +96,10 @@
       byId(`${env}-note`).disabled = locked;
       byId(`${env}-note-clear`).disabled = locked;
       byId(`${env}-deploy`).disabled =
-        locked || !byId(`${env}-note`).value.trim() || !pendingCounts[env];
+        locked ||
+        !byId(`${env}-note`).value.trim() ||
+        !pendingCounts[env] ||
+        Boolean(activeByEnv[UPSTREAM[env]]?.length);
     }
   };
 
@@ -696,6 +703,8 @@
       lastFinished = finished;
       baselined = true;
       anyActive = Object.values(active).some((names) => names.length);
+      activeByEnv = active;
+      syncButtons();
     } catch (err) {
       for (const key of ['dev', 'test', 'live']) {
         if (idle(key)) {
