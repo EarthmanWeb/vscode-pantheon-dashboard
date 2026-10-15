@@ -86,6 +86,11 @@ test('session › Switching site refreshes every card', async () => {
   select.dispatchEvent(new h.window.Event('change', { bubbles: true }));
 
   // Then the dev, test and live cards reload for "other-site"
+  // (running workflows are read first)
+  const siteWorkflows = await h.nextRequest('workflows');
+  assert.equal(siteWorkflows.site, 'other-site');
+  h.consume(siteWorkflows);
+  h.reply(siteWorkflows, { type: 'workflows', active: {}, finished: {} });
   const multidevsMsg = await h.nextRequest('multidevs');
   assert.equal(multidevsMsg.site, 'other-site');
   h.consume(multidevsMsg);
@@ -514,6 +519,9 @@ test('local-commits › Refresh fetches origin first (webview does not pass fetc
     site: 'example-site',
     sites: ['example-site']
   });
+  const workflowsMsg = await h.nextRequest('workflows');
+  h.consume(workflowsMsg);
+  h.reply(workflowsMsg, { type: 'workflows', active: {}, finished: {} });
   const multidevsMsg = await h.nextRequest('multidevs');
   h.consume(multidevsMsg);
   h.reply(multidevsMsg, { type: 'multidevs', envs: [] });
@@ -1842,7 +1850,7 @@ test('workflows › No poll while the panel is hidden', async () => {
   await new Promise((resolve) => setImmediate(resolve));
 
   // Then no workflows request is sent
-  assert.equal(h.posted.filter((m) => m.type === 'workflows').length, 0);
+  assert.equal(pendingRequests(h, 'workflows').length, 0);
 });
 
 test('workflows › A card running its own operation is not taken over', async () => {
@@ -1883,9 +1891,8 @@ const pendingRequests = (h, type, env) =>
 
 test('workflows › A workflow that starts and finishes between polls refreshes the cards', async () => {
   const h = load();
-  // Given a baseline poll recorded the newest finished workflow on dev
-  await boot(h, {});
-  await pollWorkflows(h, {}, { dev: 'w1' });
+  // Given the load recorded the newest finished workflow on dev
+  await boot(h, { finished: { dev: 'w1' } });
   assert.equal(pendingRequests(h, 'pending').length, 0);
 
   // When the next poll reports a newer finished workflow and nothing active
@@ -1935,11 +1942,8 @@ test('workflows › A failed workflow still refreshes the cards', async () => {
 
 test('workflows › The first poll never refreshes', async () => {
   const h = load();
-  // Given the dashboard is loaded
-  await boot(h, {});
-
-  // When the first poll reports finished workflows
-  await pollWorkflows(h, {}, { dev: 'w1', test: 't1', live: 'l1' });
+  // When the load-time poll reports finished workflows
+  await boot(h, { finished: { dev: 'w1', test: 't1', live: 'l1' } });
 
   // Then no card is reloaded
   assert.equal(pendingRequests(h, 'pending').length, 0);
@@ -1962,9 +1966,8 @@ test('workflows › A watched workflow ending refreshes the card exactly once', 
 
 test('workflows › A card running its own operation is not refreshed by a finished change', async () => {
   const h = load();
-  // Given a baseline poll and the test card clearing caches
-  await boot(h, {});
-  await pollWorkflows(h, {}, { test: 't1' });
+  // Given a baseline from the load and the test card clearing caches
+  await boot(h, { finished: { test: 't1' } });
   h.click('[data-clear="test"]');
   await new Promise((resolve) => setImmediate(resolve));
   h.click('#test-confirm-yes');
@@ -1985,7 +1988,9 @@ const settleUi = async () => {
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 };
-const workflowRequests = (h) => h.posted.filter((m) => m.type === 'workflows');
+// Background polls only; the first workflows request is the load-time read.
+const workflowRequests = (h) =>
+  h.posted.filter((m) => m.type === 'workflows').slice(1);
 
 // Answers the next workflows request with the given active map.
 const answerWorkflows = async (h, active) => {
@@ -2330,4 +2335,94 @@ test('site-lock › Lock status refreshes periodically', async () => {
   // Then the icon follows and the card status is untouched
   assert.ok(lockIcon(h, 'test').classList.contains('codicon-lock'));
   assert.equal(h.text('#test-status').trim(), '');
+});
+
+test('site-lock › A lock status error is not wiped by the card refresh', async () => {
+  const h = load();
+  // Given the dashboard loads and test's pending commits reply last
+  const initMsg = await h.nextRequest('init');
+  h.consume(initMsg);
+  h.reply(initMsg, {
+    type: 'init',
+    email: 'user@example.test',
+    site: 'example-site',
+    sites: ['example-site']
+  });
+  for (const type of ['workflows', 'multidevs', 'devInfo', 'unpushed']) {
+    const msg = await h.nextRequest(type);
+    h.consume(msg);
+    h.reply(
+      msg,
+      {
+        workflows: { type, active: {}, finished: {} },
+        multidevs: { type, envs: [] },
+        devInfo: { type, mode: 'git' },
+        unpushed: { type, branch: 'master', commits: [] }
+      }[type]
+    );
+  }
+  const pendingTest = await h.waitFor(
+    (m) => m.type === 'pending' && m.env === 'test'
+  );
+  h.consume(pendingTest);
+
+  // When the pending reply arrives, then the lock status fails
+  h.reply(pendingTest, { type: 'pending', env: 'test', commits: [] });
+  const lockMsg = await h.waitFor(
+    (m) => m.type === 'lockInfo' && m.env === 'test'
+  );
+  h.consume(lockMsg);
+  h.replyError(lockMsg, 'denied');
+  await settleUi();
+
+  // Then the error stays visible
+  assert.equal(h.text('#test-status .error'), 'denied');
+});
+
+// ── dashboard-workflows.feature (load order) ──
+
+test('workflows › Running workflows are loaded before the dashboard refreshes', async () => {
+  const h = load();
+  // Given a workflow is running on dev at load
+  const initMsg = await h.nextRequest('init');
+  h.consume(initMsg);
+  h.reply(initMsg, {
+    type: 'init',
+    email: 'user@example.test',
+    site: 'example-site',
+    sites: ['example-site']
+  });
+
+  // Then the workflows request is posted before any other card request
+  const workflowsMsg = await h.nextRequest('workflows');
+  h.consume(workflowsMsg);
+  assert.deepEqual(
+    h.posted.map((m) => m.type),
+    ['init', 'workflows']
+  );
+  h.reply(workflowsMsg, {
+    type: 'workflows',
+    active: { dev: ['Deploy code to dev'] },
+    finished: {}
+  });
+  const multidevsMsg = await h.nextRequest('multidevs');
+  h.consume(multidevsMsg);
+  h.reply(multidevsMsg, { type: 'multidevs', envs: [] });
+  const pendingTest = await h.waitFor(
+    (m) => m.type === 'pending' && m.env === 'test'
+  );
+  h.consume(pendingTest);
+  h.reply(pendingTest, {
+    type: 'pending',
+    env: 'test',
+    commits: [{ id: 'abc', message: 'change', author: 'a', datetime: '' }]
+  });
+  h.type('#test-note', 'note');
+  await settleUi();
+
+  // Then the running card shows its watch spinner and is not refreshed
+  assert.ok(hasSpinner(h, 'dev'));
+  assert.equal(h.posted.filter((m) => m.type === 'devInfo').length, 0);
+  // Then the test deploy button is disabled from the start
+  assert.equal(h.$('#test-deploy').disabled, true);
 });

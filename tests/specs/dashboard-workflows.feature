@@ -100,6 +100,13 @@ Feature: Waiting for Pantheon workflows
     When the next poll reports a new finished id for a failed run on test
     Then the test pending commits are requested again
 
+  Scenario: Running workflows are loaded before the dashboard refreshes
+    Given a workflow is running on dev when the dashboard opens
+    When the dashboard loads
+    Then the workflows request is sent before any card data is requested
+    And the test deploy button is disabled from the start
+    And the dev card shows a spinner for the running workflow
+
   Scenario: The first poll never refreshes
     Given the dashboard is loaded
     When the first poll reports finished workflows

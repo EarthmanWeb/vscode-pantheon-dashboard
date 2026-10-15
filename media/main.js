@@ -273,7 +273,7 @@
     byId('refresh').addEventListener('click', refreshAll);
     byId('site-select').addEventListener('change', (event) => {
       state.site = event.target.value;
-      refreshAll();
+      loadSite();
     });
     document.querySelectorAll('[data-clear]').forEach((btn) => {
       btn.addEventListener('click', () => clearCache(btn.dataset.clear));
@@ -365,6 +365,9 @@
 
   // ── Actions ──
   const refreshDev = async () => {
+    if (watching.dev) {
+      return;
+    }
     const env = state.devEnv;
     setBusy('dev', true);
     byId('dev-body').innerHTML = '';
@@ -421,6 +424,9 @@
   };
 
   const refreshPending = async (env) => {
+    if (watching[env]) {
+      return;
+    }
     setBusy(env, true);
     setStatus(env, spin('Fetching pending commits…'));
     try {
@@ -599,6 +605,9 @@
   };
 
   const refreshLock = async (key) => {
+    if (watching[key]) {
+      return;
+    }
     const env = cardEnv(key);
     try {
       const res = await request({ type: 'lockInfo', site: state.site, env });
@@ -992,6 +1001,21 @@
     refreshDownstream(env);
   };
 
+  // Running workflows are read before the cards load, so deploy blocking and
+  // watch spinners apply from the first paint. A site change drops the old
+  // site's watches and baseline first.
+  const loadSite = async () => {
+    for (const key of Object.keys(watching)) {
+      delete watching[key];
+      setBusy(key, false);
+      setStatus(key, '');
+    }
+    lastFinished = {};
+    baselined = false;
+    await pollWorkflows();
+    refreshAll();
+  };
+
   // ── Boot ──
   const init = async () => {
     try {
@@ -1004,7 +1028,7 @@
       state.sites = res.sites;
       state.email = res.email;
       skeleton();
-      refreshAll();
+      await loadSite();
       setInterval(pollUnpushed, LOCAL_POLL_MS);
       startWorkflowPolling();
     } catch (err) {

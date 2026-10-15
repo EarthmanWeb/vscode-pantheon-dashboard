@@ -184,12 +184,18 @@ const boot = async (
     pendingTest = [],
     pendingLive = [],
     locks = { dev: false, test: false, live: false },
-    lockErrors = {}
+    lockErrors = {},
+    active = {},
+    finished = {}
   } = {}
 ) => {
   const initMsg = await h.nextRequest('init');
   h.consume(initMsg);
   h.reply(initMsg, { type: 'init', email, site, sites });
+
+  const workflowsMsg = await h.nextRequest('workflows');
+  h.consume(workflowsMsg);
+  h.reply(workflowsMsg, { type: 'workflows', active, finished });
 
   const multidevsMsg = await h.nextRequest('multidevs');
   h.consume(multidevsMsg);
