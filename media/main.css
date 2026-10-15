@@ -54,6 +54,11 @@ button.icon-sm .codicon {
   font-size: 16px;
 }
 
+/* Up/down arrows for Sync Content. */
+.codicon-arrow-swap.vertical {
+  transform: rotate(90deg);
+}
+
 /* Slide-down: 0fr -> 1fr row animates to content height. The negative
    margin cancels the card's flex gap while collapsed. */
 .slide {

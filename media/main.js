@@ -195,7 +195,11 @@
       `<button class="icon icon-sm" ${attr} title="${title}" aria-label="${title}"><span class="codicon codicon-${icon}"></span></button>`;
     const actions = (key) =>
       (SYNC_KEYS.includes(key)
-        ? iconButton(`data-sync="${key}"`, 'sync', 'Sync Content')
+        ? iconButton(
+            `data-sync="${key}"`,
+            'arrow-swap vertical',
+            'Sync Content'
+          )
         : '') + iconButton(`data-clear="${key}"`, 'clear-all', 'Clear Caches');
     // Slide-down inline confirm; content is filled on open by openConfirm().
     const confirmPanel = (key) => `
