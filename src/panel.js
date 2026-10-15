@@ -130,6 +130,22 @@ class DashboardViewProvider {
         );
         return { type: 'cacheCleared' };
       }
+      case 'lockInfo': {
+        const { locked } = await this.api.lockInfo(msg.site, msg.env);
+        return { type: 'lockInfo', env: msg.env, locked };
+      }
+      case 'lock': {
+        await this.api.lock(msg.site, msg.env, msg.username, msg.password);
+        vscode.window.showInformationMessage(`Locked ${msg.env}.`);
+        const { locked } = await this.api.lockInfo(msg.site, msg.env);
+        return { type: 'lockInfo', env: msg.env, locked };
+      }
+      case 'unlock': {
+        await this.api.unlock(msg.site, msg.env);
+        vscode.window.showInformationMessage(`Unlocked ${msg.env}.`);
+        const { locked } = await this.api.lockInfo(msg.site, msg.env);
+        return { type: 'lockInfo', env: msg.env, locked };
+      }
       case 'push': {
         await this.api.push(msg.site, msg.env, msg.branch);
         if (msg.sync) {

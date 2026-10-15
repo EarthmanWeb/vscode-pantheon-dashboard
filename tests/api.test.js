@@ -860,6 +860,73 @@ test('api › clearCache clears the env then waits for workflows', async () => {
   assert.deepEqual(calls, ['env:clear-cache site.live', 'workflow:list site']);
 });
 
+// ── dashboard-site-lock.feature ──
+
+const lockApi = (calls, lockOut = '') =>
+  new PantheonApi('/tmp', {
+    pollMs: 1,
+    run: async (bin, args) => {
+      calls.push(args);
+      if (args[0] === 'workflow:list') return '{}';
+      if (args[0] === 'lock:info') return lockOut;
+      return '';
+    }
+  });
+
+test('site-lock › The tooltip never reveals the credentials: lockInfo returns only { locked }', async () => {
+  const calls = [];
+  const api = lockApi(
+    calls,
+    JSON.stringify({ locked: true, username: 'admin', password: 'secret' })
+  );
+  const info = await api.lockInfo('site', 'live');
+  assert.deepEqual(calls, [['lock:info', 'site.live', '--format=json']]);
+  assert.deepEqual(info, { locked: true });
+  assert.ok(!('username' in info) && !('password' in info));
+});
+
+test('site-lock › lockInfo reports an unlocked environment', async () => {
+  const api = lockApi([], JSON.stringify({ locked: false }));
+  assert.deepEqual(await api.lockInfo('site', 'test'), { locked: false });
+});
+
+test('site-lock › lockInfo failure propagates', async () => {
+  const api = new PantheonApi('/tmp', {
+    run: async () => {
+      throw new Error('denied');
+    }
+  });
+  await assert.rejects(() => api.lockInfo('site', 'test'), /denied/);
+});
+
+test('site-lock › Confirming the lock form: lock enables then waits for workflows', async () => {
+  const calls = [];
+  await lockApi(calls).lock('site', 'test', 'admin', 'secret');
+  assert.deepEqual(calls, [
+    ['lock:enable', 'site.test', 'admin', 'secret'],
+    ['workflow:list', 'site', '--format=json']
+  ]);
+});
+
+test('site-lock › Confirming unlock: unlock disables then waits for workflows', async () => {
+  const calls = [];
+  await lockApi(calls).unlock('site', 'live');
+  assert.deepEqual(calls, [
+    ['lock:disable', 'site.live'],
+    ['workflow:list', 'site', '--format=json']
+  ]);
+});
+
+test('site-lock › lock and unlock failures propagate', async () => {
+  const api = new PantheonApi('/tmp', {
+    run: async () => {
+      throw new Error('denied');
+    }
+  });
+  await assert.rejects(() => api.lock('site', 'test', 'a', 'b'), /denied/);
+  await assert.rejects(() => api.unlock('site', 'test'), /denied/);
+});
+
 // ── active workflows poll ──
 
 const workflowList = (...items) =>

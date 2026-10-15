@@ -32,6 +32,9 @@ const makeFakeApi = (overrides = {}) => {
     pendingCommits: async () => [],
     deploy: async () => {},
     clearCache: async () => {},
+    lockInfo: async () => ({ locked: true }),
+    lock: async () => {},
+    unlock: async () => {},
     cloneContent: async () => {},
     push: async () => {}
   };
@@ -565,6 +568,67 @@ test('clear-caches › failure propagates as an error response', async () => {
   });
   assert.deepEqual(posted, [
     { type: 'error', requestId: 'r3', message: 'denied' }
+  ]);
+});
+
+// ── dashboard-site-lock.feature ──
+
+test('site-lock › lockInfo route returns only env and locked', async () => {
+  const api = makeFakeApi();
+  const result = await makeProvider(api).handle({
+    type: 'lockInfo',
+    site: 'site',
+    env: 'live'
+  });
+  assert.deepEqual(api.calls[0], ['lockInfo', 'site', 'live']);
+  assert.deepEqual(result, { type: 'lockInfo', env: 'live', locked: true });
+});
+
+test('site-lock › Confirming the lock form locks the environment, then re-reads status without credentials', async () => {
+  const api = makeFakeApi();
+  const result = await makeProvider(api).handle({
+    type: 'lock',
+    site: 'site',
+    env: 'test',
+    username: 'admin',
+    password: 'secret'
+  });
+  assert.deepEqual(api.calls[0], ['lock', 'site', 'test', 'admin', 'secret']);
+  assert.deepEqual(api.calls[1], ['lockInfo', 'site', 'test']);
+  assert.deepEqual(result, { type: 'lockInfo', env: 'test', locked: true });
+});
+
+test('site-lock › Confirming unlock unlocks the environment, then re-reads status', async () => {
+  const api = makeFakeApi({ lockInfo: async () => ({ locked: false }) });
+  const result = await makeProvider(api).handle({
+    type: 'unlock',
+    site: 'site',
+    env: 'live'
+  });
+  assert.deepEqual(api.calls[0], ['unlock', 'site', 'live']);
+  assert.deepEqual(api.calls[1], ['lockInfo', 'site', 'live']);
+  assert.deepEqual(result, { type: 'lockInfo', env: 'live', locked: false });
+});
+
+test('site-lock › failure propagates as an error response', async () => {
+  const api = makeFakeApi({
+    lock: async () => {
+      throw new Error('denied');
+    }
+  });
+  const provider = makeProvider(api);
+  const posted = [];
+  provider.webview = { postMessage: (msg) => posted.push(msg) };
+  await provider.route({
+    type: 'lock',
+    requestId: 'r4',
+    site: 'site',
+    env: 'test',
+    username: 'admin',
+    password: 'secret'
+  });
+  assert.deepEqual(posted, [
+    { type: 'error', requestId: 'r4', message: 'denied' }
   ]);
 });
 

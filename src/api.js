@@ -255,6 +255,25 @@ class PantheonApi {
     await this.waitForEnv(site, env, since);
   }
 
+  // HTTP basic-auth lock. Only the boolean leaves the host: the webview never
+  // receives the username or password.
+  async lockInfo(site, env) {
+    const info = await this.terminusJson(['lock:info', `${site}.${env}`]);
+    return { locked: Boolean(info.locked) };
+  }
+
+  async lock(site, env, username, password) {
+    const since = Date.now() / 1000;
+    await this.terminus(['lock:enable', `${site}.${env}`, username, password]);
+    await this.waitForEnv(site, env, since);
+  }
+
+  async unlock(site, env) {
+    const since = Date.now() / 1000;
+    await this.terminus(['lock:disable', `${site}.${env}`]);
+    await this.waitForEnv(site, env, since);
+  }
+
   // Copy database and/or files from `from` into `to`. Pantheon logs the
   // "Clone database/files to <to>" workflows (and the --cc cache clear) on the
   // target env, so that is the queue to wait on.

@@ -200,7 +200,9 @@
             'arrow-swap vertical',
             'Sync Content'
           )
-        : '') + iconButton(`data-clear="${key}"`, 'clear-all', 'Clear Caches');
+        : '') +
+      iconButton(`data-lock="${key}"`, 'lock', 'Checking lock…') +
+      iconButton(`data-clear="${key}"`, 'clear-all', 'Clear Caches');
     // Slide-down inline confirm; content is filled on open by openConfirm().
     const confirmPanel = (key) => `
       <div class="slide" id="${key}-confirm" inert>
@@ -276,6 +278,9 @@
     document.querySelectorAll('[data-clear]').forEach((btn) => {
       btn.addEventListener('click', () => clearCache(btn.dataset.clear));
     });
+    document.querySelectorAll('[data-lock]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleLock(btn.dataset.lock));
+    });
     document.querySelectorAll('[data-sync]').forEach((btn) => {
       btn.addEventListener('click', () => toggleSyncConfirm(btn.dataset.sync));
     });
@@ -287,7 +292,7 @@
     byId('dev-env').addEventListener('change', (event) => {
       state.devEnv = event.target.value;
       closeConfirm('dev');
-      refreshDev();
+      refreshDev().then(() => refreshLock('dev'));
     });
     byId('dev-toggle').addEventListener('click', (event) => {
       const mode = event.target.dataset && event.target.dataset.mode;
@@ -433,6 +438,11 @@
     syncButtons();
   };
 
+  // Lock status changes rarely and costs a terminus call per card, so the
+  // workflow poll refreshes it on this slower cadence.
+  const LOCK_POLL_MS = 60000;
+  let lastLockPoll = Date.now();
+
   const refreshAll = () => {
     if (!state.site) {
       for (const key of ['dev', 'test', 'live']) {
@@ -441,9 +451,11 @@
       return;
     }
     refreshEnvs();
-    refreshDev();
-    refreshPending('test');
-    refreshPending('live');
+    lastLockPoll = Date.now();
+    // Lock last, so a lock-status error is the final status write on a card.
+    refreshDev().then(() => refreshLock('dev'));
+    refreshPending('test').then(() => refreshLock('test'));
+    refreshPending('live').then(() => refreshLock('live'));
   };
 
   // ── Inline confirm (slide-down) ──
@@ -477,6 +489,11 @@
         <label><input type="checkbox" id="${key}-confirm-db"> Database</label>
         <label><input type="checkbox" id="${key}-confirm-files"> Files</label>`;
     }
+    if (opts.auth) {
+      html += `
+        <label>Username <input type="text" id="${key}-confirm-user" autocomplete="off"></label>
+        <label>Password <input type="password" id="${key}-confirm-pass" autocomplete="off"></label>`;
+    }
     if (opts.cc) {
       html += `<label><input type="checkbox" id="${key}-confirm-cc"> Clear caches afterwards</label>`;
     }
@@ -501,10 +518,17 @@
         return;
       }
       yesBtn.disabled =
-        opts.requireContent &&
-        !byId(`${key}-confirm-db`).checked &&
-        !byId(`${key}-confirm-files`).checked;
+        (opts.requireContent &&
+          !byId(`${key}-confirm-db`).checked &&
+          !byId(`${key}-confirm-files`).checked) ||
+        (opts.auth &&
+          (!byId(`${key}-confirm-user`).value ||
+            !byId(`${key}-confirm-pass`).value));
     };
+    if (opts.auth) {
+      byId(`${key}-confirm-user`).addEventListener('input', updateYes);
+      byId(`${key}-confirm-pass`).addEventListener('input', updateYes);
+    }
     if (opts.sync) {
       byId(`${key}-confirm-db`).addEventListener('change', updateYes);
       byId(`${key}-confirm-files`).addEventListener('change', updateYes);
@@ -520,6 +544,10 @@
           result.from = byId(`${key}-confirm-from`).value;
           result.db = byId(`${key}-confirm-db`).checked;
           result.files = byId(`${key}-confirm-files`).checked;
+        }
+        if (opts.auth) {
+          result.username = byId(`${key}-confirm-user`).value;
+          result.password = byId(`${key}-confirm-pass`).value;
         }
         if (opts.cc) {
           result.cc = byId(`${key}-confirm-cc`).checked;
@@ -551,6 +579,101 @@
         key,
         `<div class="statusblock">Caches cleared on ${esc(env)}.</div>`
       );
+    } catch (err) {
+      setStatus(key, fail(err));
+    }
+    setBusy(key, false);
+    syncButtons();
+  };
+
+  // ── Site lock (HTTP basic auth) ──
+  // Only the locked flag ever reaches the webview; the tooltip says nothing else.
+  const setLockIcon = (key, locked) => {
+    const btn = document.querySelector(`[data-lock="${key}"]`);
+    const title = locked ? 'Locked' : 'Public';
+    btn.classList.toggle('locked', locked);
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.querySelector('.codicon').className =
+      `codicon codicon-${locked ? 'lock' : 'unlock'}`;
+  };
+
+  const refreshLock = async (key) => {
+    const env = cardEnv(key);
+    try {
+      const res = await request({ type: 'lockInfo', site: state.site, env });
+      if (env === cardEnv(key)) {
+        setLockIcon(key, res.locked);
+      }
+    } catch (err) {
+      setStatus(key, fail(err));
+    }
+  };
+
+  // Clicking the lock icon while its own lock/unlock confirm is open closes it.
+  const toggleLock = (key) => {
+    if (confirms[key] && confirms[key].opts.lockConfirm) {
+      closeConfirm(key);
+      return;
+    }
+    if (
+      document
+        .querySelector(`[data-lock="${key}"]`)
+        .classList.contains('locked')
+    ) {
+      unlockEnv(key);
+    } else {
+      lockEnv(key);
+    }
+  };
+
+  const lockEnv = async (key) => {
+    const env = cardEnv(key);
+    const res = await openConfirm(key, {
+      message: `Lock ${env} with a username and password`,
+      auth: true,
+      lockConfirm: true,
+      yesLabel: 'Lock'
+    });
+    if (!res) {
+      return;
+    }
+    setBusy(key, true);
+    setStatus(key, spin(`Locking ${env}…`));
+    try {
+      const { username, password } = res;
+      const out = await request({
+        type: 'lock',
+        site: state.site,
+        env,
+        username,
+        password
+      });
+      setLockIcon(key, out.locked);
+      setStatus(key, `<div class="statusblock">${esc(env)} locked.</div>`);
+    } catch (err) {
+      setStatus(key, fail(err));
+    }
+    setBusy(key, false);
+    syncButtons();
+  };
+
+  const unlockEnv = async (key) => {
+    const env = cardEnv(key);
+    const res = await openConfirm(key, {
+      message: `Remove the password lock from ${env}? It will be public.`,
+      lockConfirm: true,
+      yesLabel: 'Unlock'
+    });
+    if (!res) {
+      return;
+    }
+    setBusy(key, true);
+    setStatus(key, spin(`Unlocking ${env}…`));
+    try {
+      const out = await request({ type: 'unlock', site: state.site, env });
+      setLockIcon(key, out.locked);
+      setStatus(key, `<div class="statusblock">${esc(env)} unlocked.</div>`);
     } catch (err) {
       setStatus(key, fail(err));
     }
@@ -674,6 +797,7 @@
         } else {
           refreshPending(key);
         }
+        refreshLock(key);
         refreshDownstream(key);
       };
       for (const key of ['dev', 'test', 'live']) {
@@ -709,6 +833,14 @@
       anyActive = Object.values(active).some((names) => names.length);
       activeByEnv = active;
       syncButtons();
+      if (Date.now() - lastLockPoll >= LOCK_POLL_MS) {
+        lastLockPoll = Date.now();
+        for (const key of ['dev', 'test', 'live']) {
+          if (idle(key) && !confirms[key]) {
+            refreshLock(key);
+          }
+        }
+      }
     } catch (err) {
       for (const key of ['dev', 'test', 'live']) {
         if (idle(key)) {

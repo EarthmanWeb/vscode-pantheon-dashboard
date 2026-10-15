@@ -2045,3 +2045,289 @@ test('workflows › Becoming visible polls immediately', async () => {
   // Then a workflows request is sent without waiting
   assert.equal(workflowRequests(h).length, 2);
 });
+
+// ── dashboard-site-lock.feature ──
+
+const lockBtn = (h, card) => h.$(`[data-lock="${card}"]`);
+const lockIcon = (h, card) => lockBtn(h, card).querySelector('.codicon');
+const openLockForm = async (h, card = 'test') => {
+  h.click(`[data-lock="${card}"]`);
+  await settleUi();
+};
+
+for (const [card, env, locked, icon, tooltip] of [
+  ['dev', 'dev', true, 'lock', 'Locked'],
+  ['test', 'test', false, 'unlock', 'Public'],
+  ['live', 'live', true, 'lock', 'Locked']
+]) {
+  test(`site-lock › The lock icon shows the environment's lock status (${card})`, async () => {
+    const h = load();
+    // Given <env> is <status>
+    await boot(h, {
+      locks: { dev: false, test: false, live: false, [env]: locked }
+    });
+
+    // Then the <card> card shows the <icon> icon left of the Clear Caches icon
+    assert.ok(lockIcon(h, card).classList.contains(`codicon-${icon}`));
+    assert.equal(
+      lockBtn(h, card).nextElementSibling,
+      h.$(`[data-clear="${card}"]`)
+    );
+    // Then its tooltip reads "<tooltip>"
+    assert.equal(lockBtn(h, card).title, tooltip);
+    assert.equal(lockBtn(h, card).classList.contains('locked'), locked);
+  });
+}
+
+test('site-lock › The tooltip never reveals the credentials', async () => {
+  const h = load();
+  // Given live is locked with username "admin"
+  await boot(h, { locks: { live: true } });
+
+  // Then the live lock icon's tooltip reads "Locked"
+  assert.equal(lockBtn(h, 'live').title, 'Locked');
+  assert.equal(lockBtn(h, 'live').getAttribute('aria-label'), 'Locked');
+  // Then the webview never receives the username or password
+  assert.ok(!h.document.body.innerHTML.includes('admin'));
+  assert.ok(
+    h.posted
+      .filter((m) => m.type === 'lockInfo')
+      .every((m) => !('username' in m))
+  );
+});
+
+test('site-lock › The dev card follows the selected multidev', async () => {
+  const h = load();
+  // Given dev is unlocked and multidev "themes" is locked
+  await boot(h, { multidevs: ['themes'], devMode: 'git' });
+  assert.ok(lockIcon(h, 'dev').classList.contains('codicon-unlock'));
+
+  // When the user selects multidev "themes" on the dev card
+  const select = h.$('#dev-env');
+  select.value = 'themes';
+  select.dispatchEvent(new h.window.Event('change', { bubbles: true }));
+  const devInfoMsg = await h.nextRequest('devInfo');
+  h.consume(devInfoMsg);
+  h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  const unpushedMsg = await h.nextRequest('unpushed');
+  h.consume(unpushedMsg);
+  h.reply(unpushedMsg, { type: 'unpushed', branch: 'themes', commits: [] });
+  const lockMsg = await h.waitFor(
+    (m) => m.type === 'lockInfo' && m.env === 'themes' && !m._consumed
+  );
+  h.consume(lockMsg);
+  h.reply(lockMsg, { type: 'lockInfo', env: 'themes', locked: true });
+  await settleUi();
+
+  // Then the dev card shows the lock icon
+  assert.ok(lockIcon(h, 'dev').classList.contains('codicon-lock'));
+  assert.equal(lockBtn(h, 'dev').title, 'Locked');
+});
+
+test('site-lock › Locking asks for basic auth credentials inline', async () => {
+  const h = load();
+  // Given test is unlocked
+  await boot(h, {});
+
+  // When the user clicks the lock icon on the test card
+  await openLockForm(h);
+
+  // Then an inline form slides down reading "Lock test with a username and password"
+  assert.ok(h.$('#test-confirm').classList.contains('open'));
+  assert.equal(
+    h.text('#test-confirm-msg'),
+    'Lock test with a username and password'
+  );
+  // Then it has a username field and a password field
+  assert.equal(h.$('#test-confirm-user').type, 'text');
+  assert.equal(h.$('#test-confirm-pass').type, 'password');
+  // Then the "Lock" button is disabled
+  assert.equal(h.text('#test-confirm-yes'), 'Lock');
+  assert.equal(h.$('#test-confirm-yes').disabled, true);
+});
+
+test('site-lock › Lock needs both a username and a password', async () => {
+  const h = load();
+  // Given the lock form is open on the test card
+  await boot(h, {});
+  await openLockForm(h);
+
+  // When the user enters only a username
+  h.type('#test-confirm-user', 'admin');
+  // Then the "Lock" button is disabled
+  assert.equal(h.$('#test-confirm-yes').disabled, true);
+
+  // When the user also enters a password
+  h.type('#test-confirm-pass', 'secret');
+  // Then the "Lock" button is enabled
+  assert.equal(h.$('#test-confirm-yes').disabled, false);
+});
+
+test('site-lock › Confirming the lock form locks the environment', async () => {
+  const h = load();
+  // Given the lock form is open on the test card
+  await boot(h, {});
+  await openLockForm(h);
+
+  // When the user enters username "admin" and password "secret" and clicks "Lock"
+  h.type('#test-confirm-user', 'admin');
+  h.type('#test-confirm-pass', 'secret');
+  h.click('#test-confirm-yes');
+  await settleUi();
+
+  // Then the form closes
+  assert.ok(!h.$('#test-confirm').classList.contains('open'));
+  assert.equal(h.$('#test-confirm-fields').innerHTML, '');
+  // Then the status shows a spinner with "Locking test…"
+  assert.ok(hasSpinner(h, 'test'));
+  assert.ok(h.text('#test-status').includes('Locking test…'));
+  // Then the host locks test with "admin" / "secret"
+  const lockMsg = await h.nextRequest('lock');
+  h.consume(lockMsg);
+  assert.equal(lockMsg.env, 'test');
+  assert.equal(lockMsg.username, 'admin');
+  assert.equal(lockMsg.password, 'secret');
+
+  h.reply(lockMsg, { type: 'lockInfo', env: 'test', locked: true });
+  await settleUi();
+  // Then the test card shows the lock icon
+  assert.ok(lockIcon(h, 'test').classList.contains('codicon-lock'));
+  // Then the status reads "test locked."
+  assert.equal(h.text('#test-status').trim(), 'test locked.');
+});
+
+test('site-lock › Unlocking asks for an inline confirm', async () => {
+  const h = load();
+  // Given live is locked
+  await boot(h, { locks: { live: true } });
+
+  // When the user clicks the lock icon on the live card
+  await openLockForm(h, 'live');
+
+  // Then an inline confirm slides down reading the unlock message
+  assert.ok(h.$('#live-confirm').classList.contains('open'));
+  assert.equal(
+    h.text('#live-confirm-msg'),
+    'Remove the password lock from live? It will be public.'
+  );
+});
+
+test('site-lock › Confirming unlock unlocks the environment', async () => {
+  const h = load();
+  // Given the unlock confirm is open on the live card
+  await boot(h, { locks: { live: true } });
+  await openLockForm(h, 'live');
+
+  // When the user clicks "Unlock"
+  assert.equal(h.text('#live-confirm-yes'), 'Unlock');
+  h.click('#live-confirm-yes');
+  await settleUi();
+
+  // Then the confirm closes
+  assert.ok(!h.$('#live-confirm').classList.contains('open'));
+  // Then the status shows a spinner with "Unlocking live…"
+  assert.ok(hasSpinner(h, 'live'));
+  assert.ok(h.text('#live-status').includes('Unlocking live…'));
+  // Then the host unlocks live
+  const unlockMsg = await h.nextRequest('unlock');
+  h.consume(unlockMsg);
+  assert.equal(unlockMsg.env, 'live');
+
+  h.reply(unlockMsg, { type: 'lockInfo', env: 'live', locked: false });
+  await settleUi();
+  // Then the live card shows the unlock icon
+  assert.ok(lockIcon(h, 'live').classList.contains('codicon-unlock'));
+  // Then the status reads "live unlocked."
+  assert.equal(h.text('#live-status').trim(), 'live unlocked.');
+});
+
+test('site-lock › Cancelling leaves the lock unchanged', async () => {
+  const h = load();
+  // Given the lock form is open on the test card
+  await boot(h, {});
+  await openLockForm(h);
+
+  // When the user clicks "Cancel"
+  h.click('#test-confirm-cancel');
+  await settleUi();
+
+  // Then the form closes
+  assert.ok(!h.$('#test-confirm').classList.contains('open'));
+  assert.equal(h.$('#test-confirm-fields').innerHTML, '');
+  // Then no lock request is sent
+  assert.equal(h.posted.filter((m) => m.type === 'lock').length, 0);
+});
+
+test('site-lock › Clicking the lock icon again closes its open form', async () => {
+  const h = load();
+  // Given the lock form is open on the test card
+  await boot(h, {});
+  await openLockForm(h);
+  assert.ok(h.$('#test-confirm').classList.contains('open'));
+
+  // When the user clicks the lock icon on the test card
+  await openLockForm(h);
+
+  // Then the form closes
+  assert.ok(!h.$('#test-confirm').classList.contains('open'));
+});
+
+test('site-lock › Lock failure is shown', async () => {
+  const h = load();
+  // Given locking fails with "denied"
+  await boot(h, {});
+  await openLockForm(h);
+  h.type('#test-confirm-user', 'admin');
+  h.type('#test-confirm-pass', 'secret');
+
+  // When the user confirms the lock form on test
+  h.click('#test-confirm-yes');
+  const lockMsg = await h.nextRequest('lock');
+  h.consume(lockMsg);
+  h.replyError(lockMsg, 'denied');
+  await settleUi();
+
+  // Then the test card shows the error "denied"
+  assert.equal(h.text('#test-status .error'), 'denied');
+});
+
+test('site-lock › Lock status failure is shown', async () => {
+  const h = load();
+  // Given reading the lock status of test fails with "denied"
+  // When the dashboard loads
+  await boot(h, { lockErrors: { test: 'denied' } });
+
+  // Then the test card shows the error "denied"
+  assert.equal(h.text('#test-status .error'), 'denied');
+});
+
+test('site-lock › Lock status refreshes periodically', async () => {
+  const h = load();
+  // Given the dashboard loaded with test unlocked
+  await boot(h, {});
+  const lockRequests = () => h.posted.filter((m) => m.type === 'lockInfo');
+  assert.equal(lockRequests().length, 3);
+
+  // When a workflow poll completes before 60 s have passed
+  h.tick(5000);
+  await answerWorkflows(h, {});
+  // Then no lock status is requested
+  assert.equal(lockRequests().length, 3);
+
+  // When 60 s have passed and the next workflow poll completes
+  const realNow = h.window.Date.now();
+  h.window.Date.now = () => realNow + 61000;
+  h.tick(15000);
+  await answerWorkflows(h, {});
+  // Then every idle card requests its lock status
+  assert.equal(lockRequests().length, 6);
+  const testMsg = await h.waitFor(
+    (m) => m.type === 'lockInfo' && m.env === 'test' && !m._consumed
+  );
+  h.consume(testMsg);
+  h.reply(testMsg, { type: 'lockInfo', env: 'test', locked: true });
+  await settleUi();
+  // Then the icon follows and the card status is untouched
+  assert.ok(lockIcon(h, 'test').classList.contains('codicon-lock'));
+  assert.equal(h.text('#test-status').trim(), '');
+});

@@ -182,7 +182,9 @@ const boot = async (
     unpushedBranch = 'master',
     unpushedCommits = [],
     pendingTest = [],
-    pendingLive = []
+    pendingLive = [],
+    locks = { dev: false, test: false, live: false },
+    lockErrors = {}
   } = {}
 ) => {
   const initMsg = await h.nextRequest('init');
@@ -227,6 +229,18 @@ const boot = async (
     pendingMsgs.find((m) => m.env === 'live'),
     { type: 'pending', env: 'live', commits: pendingLive }
   );
+
+  for (const env of ['dev', 'test', 'live']) {
+    const msg = await h.waitFor(
+      (m) => m.type === 'lockInfo' && m.env === env && !m._consumed
+    );
+    h.consume(msg);
+    if (lockErrors[env]) {
+      h.replyError(msg, lockErrors[env]);
+    } else {
+      h.reply(msg, { type: 'lockInfo', env, locked: Boolean(locks[env]) });
+    }
+  }
 
   // Let the UI settle (promise microtasks from the request bridge).
   await new Promise((resolve) => setImmediate(resolve));

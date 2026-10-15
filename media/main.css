@@ -54,6 +54,10 @@ button.icon-sm .codicon {
   font-size: 16px;
 }
 
+button.icon.locked {
+  color: var(--vscode-editorWarning-foreground);
+}
+
 /* Up/down arrows for Sync Content. */
 .codicon-arrow-swap.vertical {
   transform: rotate(90deg);
