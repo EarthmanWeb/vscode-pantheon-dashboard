@@ -10,7 +10,7 @@ obligations: []
 
 | Key   | Memory                        | Type           | Summary                                                    |
 | ----- | ------------------------------ | -------------- | ----------------------------------------------------------- |
-| DASHBOARD | `feature/FEATURE_DASHBOARD` | vscode_extension | Webview dashboard: activation, message protocol, PantheonApi, shell runner. Capabilities in `dom/DOM_DASHBOARD_*` (workflow polling, connection mode, commits, deploys, clear cache, content sync) |
+| DASHBOARD | `feature/FEATURE_DASHBOARD` | vscode_extension | Webview dashboard: activation, message protocol, PantheonApi, shell runner. Capabilities in `dom/DOM_DASHBOARD_*` (workflow polling, connection mode, commits, deploys, clear cache, content sync, site lock) |
 | TESTS | `feature/FEATURE_TESTS`        | infrastructure | node:test suite (`tests/*.test.js`), run via `npm test`      |
 | DEV   | `feature/FEATURE_DEV_STANDARDS`| infrastructure | Code style, file layout, error handling, security standards |
 

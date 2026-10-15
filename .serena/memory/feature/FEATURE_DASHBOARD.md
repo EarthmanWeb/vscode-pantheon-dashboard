@@ -81,6 +81,9 @@ Destructive confirms (mode-switch discard, clear-cache, content sync, push, depl
 | `push`          | `push` + (`cloneContent` or `clearCache`, optional) + `unpushedCommits` | `unpushed` (branch, commits) | Webview gates this behind its own inline confirm BEFORE sending; `cloneContent` runs when `msg.sync` set, else `clearCache` when `msg.cc` set |
 | `pending`       | `pendingCommits`                             | `pending` (env, commits)          |       |
 | `workflows`     | `activeWorkflows`                            | `workflows` (active: `{env: [names]}`, finished: `{env: id}`) | Adaptive background poll from `pollWorkflows` (5s busy/active, 15s idle, immediate on panel visible); drives card spinners for workflows of any origin (see `mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING`) |
+| `lockInfo`      | `lockInfo`                                   | `lockInfo` (env, locked)          | Only `{ locked }` reaches the webview — credentials never leave the host (see `mem:dom/DOM_DASHBOARD_SITE_LOCK`) |
+| `lock`          | `lock` + `lockInfo`                          | `lockInfo` (env, locked)          | Webview collects username/password in its inline lock form BEFORE sending |
+| `unlock`        | `unlock` + `lockInfo`                        | `lockInfo` (env, locked)          | Webview gates this behind its own inline confirm BEFORE sending |
 | `deploy`        | `deploy` + (`cloneContent`, optional) + `pendingCommits` | `pending` (env, commits)  | Webview gates this behind its own inline confirm BEFORE sending; `cc: msg.cc && !msg.sync` passed to `deploy()`; `cc` rides the trailing `cloneContent` call instead when `msg.sync` is set |
 
 - Error propagation: any thrown error in `handle()` is caught by `route()` and posted as `{ type: 'error', requestId, message: err.message }`; the webview bridge rejects the pending request promise, and callers render it with `fail()` into the card's status area.
@@ -91,7 +94,7 @@ Destructive confirms (mode-switch discard, clear-cache, content sync, push, depl
 | ---------------- | ------------------------------------------------------------------------------ |
 | `extension.js`   | `activate`, `isPantheonWorkspace`                                            |
 | `src/shell.js`   | `run(bin, args, cwd)` — login-shell `execFile` wrapper                       |
-| `src/api.js`     | `PantheonApi` (constructor, `terminus`, `terminusJson`, `git`, `whoami`, `listSites`, `listMultidevs`, `connectionMode`, `setMode`, `diffstat`, `commit`, `unpushedCommits`, `pendingCommits`, `logCommits`, `deploy`, `clearCache`, `cloneContent`, `push`, `workflowList`, `activeWorkflows`, `waitForEnv`); `matchSite` |
+| `src/api.js`     | `PantheonApi` (constructor, `terminus`, `terminusJson`, `git`, `whoami`, `listSites`, `listMultidevs`, `connectionMode`, `setMode`, `diffstat`, `commit`, `unpushedCommits`, `pendingCommits`, `logCommits`, `deploy`, `clearCache`, `cloneContent`, `push`, `workflowList`, `activeWorkflows`, `lockInfo`, `lock`, `unlock`, `waitForEnv`); `matchSite` |
 | `src/panel.js`   | `DashboardViewProvider` (`resolveWebviewView`, `route`, `handle`, `resolveSite`, `html`), `workspaceRoot` |
 | `media/main.js`  | `request`/`inflight` map (requestId bridge), `skeleton`, `refreshAll`, `refreshDev`, `refreshEnvs`, `refreshPending`, `refreshDownstream`, `openConfirm`/`closeConfirm`/`confirmFieldsHtml` (inline confirm panel), action handlers (`switchMode`/`requestSetMode`, `clearCache`, `syncContent`/`toggleSyncConfirm`, `syncDev`, `commitDev`, `deployEnv`), `init` |
 | `media/main.css` | VS Code theme-variable-only styling, no hardcoded colors                     |
@@ -108,6 +111,8 @@ Destructive confirms (mode-switch discard, clear-cache, content sync, push, depl
 | `mem:dom/DOM_DASHBOARD_DEPLOYS`             | pending-commit and deploy flow (dev->test->live)       |
 | `mem:dom/DOM_DASHBOARD_CLEAR_CACHE`         | clear-cache inline confirm + wait flow                |
 | `mem:dom/DOM_DASHBOARD_CONTENT_SYNC`        | `cloneContent` db/files/cc sync flow                  |
+| `mem:dom/DOM_DASHBOARD_SITE_LOCK`           | per-env basic-auth lock icon, lock form, unlock confirm |
+| `mem:spec/SPEC_DASHBOARD_SITE_LOCK`         | site-lock spec                                        |
 | `mem:feature/FEATURE_TESTS`                 | test runner, Gherkin spec conventions                 |
 | `mem:feature/FEATURE_DEV_STANDARDS`         | style, security, versioning, commit-prefix standards  |
 | `mem:spec/SPEC_DASHBOARD_SESSION`           | init/login/site-resolution spec                       |

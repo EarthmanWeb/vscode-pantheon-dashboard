@@ -25,6 +25,7 @@ The write_memory hook warns when these are violated; trim on the warning.
 - [Deploys](dom/DOM_DASHBOARD_DEPLOYS.md) — deploy to test/live
 - [Clear caches](dom/DOM_DASHBOARD_CLEAR_CACHE.md) — per-env cache clear
 - [Content sync](dom/DOM_DASHBOARD_CONTENT_SYNC.md) — database/files clone between environments
+- [Site lock](dom/DOM_DASHBOARD_SITE_LOCK.md) — per-env basic-auth lock icon, lock form, unlock confirm, refresh cadence
 
 ## Reference
 
