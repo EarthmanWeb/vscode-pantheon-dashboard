@@ -5,9 +5,9 @@ node_modules/
 .env.*
 
 # SWE workflow engine
-.serena/swe-bypass.json
-.serena/swe-setup-complete.json
-.serena/swe-state/
+.serena/cwe-bypass.json
+.serena/cwe-setup-complete.json
+.serena/cwe-state/
 .serena/streams/
 .serena/cache/
 
@@ -19,3 +19,9 @@ node_modules/
 !.serena/memories/
 !.serena/memories/**/*.md
 .serena/memories/WM_*.md
+.serena/lead/
+.serena/task-work/
+.serena/task-archive/
+.serena/po_stop_order_*.json
+.serena/cwe-po.json
+.claude/worktrees/

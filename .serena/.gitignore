@@ -1,0 +1,17 @@
+/cache
+/project.local.yml
+
+/streams
+/memories
+/cwe-setup-complete.json
+/cwe-state
+
+/po_stop_order_*.json
+po-work/
+/cwe-pa.json
+/cwe-po.json
+/cwe-bypass.json
+/cwe-role-policy.json
+/lead/
+/task-work/
+/task-archive/
