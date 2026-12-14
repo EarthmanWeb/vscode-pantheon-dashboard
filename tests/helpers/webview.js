@@ -170,6 +170,15 @@ const load = () => {
 // shapes the webview currently sends; survives UI changes as long as the
 // message `type`s (init, multidevs, devInfo, diffstat/unpushed, pending)
 // stay the same.
+// Answers the dev card's git-mode `remotes` request (Git mode loads the
+// remote list before the unpushed check).
+const replyRemotes = async (h, remotes = ['origin'], remote = 'origin') => {
+  const msg = await h.nextRequest('remotes');
+  h.consume(msg);
+  h.reply(msg, { type: 'remotes', remotes, remote });
+  return msg;
+};
+
 const boot = async (
   h,
   {
@@ -181,6 +190,9 @@ const boot = async (
     diffstatFiles = [],
     unpushedBranch = 'master',
     unpushedCommits = [],
+    remotes = ['origin'],
+    remote = 'origin',
+    unpushedError = null,
     pendingTest = [],
     pendingLive = [],
     locks = { dev: false, test: false, live: false },
@@ -210,13 +222,18 @@ const boot = async (
     h.consume(diffstatMsg);
     h.reply(diffstatMsg, { type: 'diffstat', files: diffstatFiles });
   } else {
+    await replyRemotes(h, remotes, remote);
     const unpushedMsg = await h.nextRequest('unpushed');
     h.consume(unpushedMsg);
-    h.reply(unpushedMsg, {
-      type: 'unpushed',
-      branch: unpushedBranch,
-      commits: unpushedCommits
-    });
+    if (unpushedError) {
+      h.replyError(unpushedMsg, unpushedError);
+    } else {
+      h.reply(unpushedMsg, {
+        type: 'unpushed',
+        branch: unpushedBranch,
+        commits: unpushedCommits
+      });
+    }
   }
 
   const pendingMsgs = [];
@@ -253,4 +270,4 @@ const boot = async (
   await new Promise((resolve) => setImmediate(resolve));
 };
 
-module.exports = { load, boot };
+module.exports = { load, boot, replyRemotes };

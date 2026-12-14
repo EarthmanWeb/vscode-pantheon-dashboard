@@ -29,6 +29,7 @@ const makeFakeApi = (overrides = {}) => {
     diffstat: async () => [],
     commit: async () => {},
     unpushedCommits: async () => [],
+    remotes: async () => ['origin', 'upstream'],
     pendingCommits: async () => [],
     deploy: async () => {},
     clearCache: async () => {},
@@ -58,9 +59,22 @@ const makeFakeApi = (overrides = {}) => {
   return api;
 };
 
-const makeProvider = (api) => {
+// Fake vscode.Memento (workspaceState): get(key, default) / async update.
+const makeMemento = (values = {}) => {
+  const store = new Map(Object.entries(values));
+  return {
+    store,
+    get: (key, fallback) => (store.has(key) ? store.get(key) : fallback),
+    update: async (key, value) => {
+      store.set(key, value);
+    }
+  };
+};
+
+const makeProvider = (api, workspaceState = makeMemento()) => {
   const provider = new DashboardViewProvider({
-    extensionUri: { fsPath: '/ext' }
+    extensionUri: { fsPath: '/ext' },
+    workspaceState
   });
   provider.api = api;
   return provider;
@@ -278,11 +292,13 @@ test('local-commits › unpushed route maps dev -> master branch, passes fetch t
     type: 'unpushed',
     site: 'site',
     env: 'dev',
+    remote: 'origin',
     fetch: false
   });
   assert.equal(result.branch, 'master');
   assert.deepEqual(api.calls[0], [
     'unpushedCommits',
+    'origin',
     'master',
     { fetch: false }
   ]);
@@ -295,12 +311,14 @@ test('local-commits › unpushed route maps a multidev to its own branch name', 
     type: 'unpushed',
     site: 'site',
     env: 'themes',
+    remote: 'origin',
     fetch: true
   });
   // A multidev tracks the branch of the same name.
   assert.equal(result.branch, 'themes');
   assert.deepEqual(api.calls[0], [
     'unpushedCommits',
+    'origin',
     'themes',
     { fetch: true }
   ]);
@@ -383,6 +401,65 @@ test('local-commits › Push failure is shown in the card (route posts error)', 
   });
   assert.deepEqual(posted, [
     { type: 'error', requestId: 'r1', message: 'rejected' }
+  ]);
+});
+
+test('local-commits › The dev card lists every git remote (nothing saved -> origin)', async () => {
+  const api = makeFakeApi();
+  const provider = makeProvider(api);
+  const result = await provider.handle({ type: 'remotes', site: 'site' });
+  // Then the remote selector lists every remote from `git remote`
+  // And with nothing saved the selected remote is "origin"
+  assert.deepEqual(result, {
+    type: 'remotes',
+    remotes: ['origin', 'upstream'],
+    remote: 'origin'
+  });
+});
+
+test('local-commits › Changing the remote saves it per site and a reload restores it', async () => {
+  const state = makeMemento();
+  const provider = makeProvider(makeFakeApi(), state);
+  const saved = await provider.handle({
+    type: 'setRemote',
+    site: 'site',
+    remote: 'upstream'
+  });
+  // Then the choice is saved immediately in workspaceState, keyed by site
+  assert.deepEqual(saved, { type: 'remote', remote: 'upstream' });
+  assert.equal(state.store.get('pantheonDashboard.remote.site'), 'upstream');
+  // When the dashboard reloads
+  const reloaded = makeProvider(makeFakeApi(), state);
+  // Then the remote selector shows "upstream"
+  const result = await reloaded.handle({ type: 'remotes', site: 'site' });
+  assert.equal(result.remote, 'upstream');
+  // And another site keeps its own selection
+  const other = await reloaded.handle({ type: 'remotes', site: 'other' });
+  assert.equal(other.remote, 'origin');
+});
+
+test('local-commits › A saved remote that no longer exists is returned for the card to check', async () => {
+  const state = makeMemento({ 'pantheonDashboard.remote.site': 'gone' });
+  const provider = makeProvider(makeFakeApi(), state);
+  // Then the saved remote is not silently replaced by another
+  const result = await provider.handle({ type: 'remotes', site: 'site' });
+  assert.equal(result.remote, 'gone');
+});
+
+test('local-commits › Push uses the selected remote', async () => {
+  const api = makeFakeApi({ unpushedCommits: async () => [] });
+  const provider = makeProvider(api);
+  await provider.handle({
+    type: 'push',
+    site: 'site',
+    env: 'themes',
+    remote: 'upstream',
+    branch: 'themes'
+  });
+  // Then git pushes "themes" to "upstream" and re-checks against it
+  assert.deepEqual(api.calls, [
+    ['push', 'site', 'themes', 'upstream', 'themes'],
+    ['unpushedCommits', 'upstream', 'themes']
   ]);
 });
 

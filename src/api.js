@@ -105,15 +105,30 @@ class PantheonApi {
     await this.waitForEnv(site, env, since);
   }
 
-  // Local commits on `branch` not pushed to origin/<branch>. Pantheon's dev
-  // env tracks master; a multidev tracks the branch of the same name.
-  // fetch: false compares against the last-fetched origin ref only (cheap,
-  // offline — used by the webview's background poll).
-  async unpushedCommits(branch, { fetch = true } = {}) {
-    if (fetch) {
-      await this.git(['fetch', 'origin', branch]);
+  // Remote names from `git remote`, in git's order.
+  async remotes() {
+    return (await this.git(['remote'])).split('\n').filter(Boolean);
+  }
+
+  // Fail fast when the operator's selected remote is gone from the repo.
+  async assertRemote(remote) {
+    if (!(await this.remotes()).includes(remote)) {
+      throw new Error(
+        `Git remote "${remote}" does not exist in this workspace. Select another remote.`
+      );
     }
-    return this.logCommits(`origin/${branch}..${branch}`);
+  }
+
+  // Local commits on `branch` not pushed to <remote>/<branch>. Pantheon's dev
+  // env tracks master; a multidev tracks the branch of the same name.
+  // fetch: false compares against the last-fetched remote ref only (cheap,
+  // offline — used by the webview's background poll).
+  async unpushedCommits(remote, branch, { fetch = true } = {}) {
+    await this.assertRemote(remote);
+    if (fetch) {
+      await this.git(['fetch', remote, branch]);
+    }
+    return this.logCommits(`${remote}/${branch}..${branch}`);
   }
 
   async logCommits(range, extra = []) {
@@ -296,11 +311,12 @@ class PantheonApi {
     await this.waitForEnv(site, to, since, CLONE_TIMEOUT_MS);
   }
 
-  // Push the local branch to origin (Pantheon), which deploys it to the env,
-  // then wait for the env's "Sync code" workflows to finish.
-  async push(site, env, branch) {
+  // Push the local branch to the selected remote, which deploys it to the
+  // env, then wait for the env's "Sync code" workflows to finish.
+  async push(site, env, remote, branch) {
+    await this.assertRemote(remote);
     const since = Date.now() / 1000;
-    await this.git(['push', 'origin', branch]);
+    await this.git(['push', remote, branch]);
     await this.waitForEnv(site, env, since);
   }
 

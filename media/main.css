@@ -246,7 +246,14 @@ textarea {
   right: 3px;
 }
 
+.remote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* author display:flex beats the UA [hidden] rule — restore it */
+.remote[hidden],
 .commitbox[hidden] {
   display: none;
 }

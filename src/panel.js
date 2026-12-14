@@ -17,6 +17,12 @@ const workspaceRoot = () => {
 class DashboardViewProvider {
   constructor(context) {
     this.extensionUri = context.extensionUri;
+    this.workspaceState = context.workspaceState;
+  }
+
+  // One remote selection per site, shared by dev and every multidev.
+  remoteKey(site) {
+    return `pantheonDashboard.remote.${site}`;
   }
 
   resolveWebviewView(webviewView) {
@@ -99,12 +105,21 @@ class DashboardViewProvider {
           files: await this.api.diffstat(msg.site, msg.env)
         };
       }
+      case 'remotes':
+        return {
+          type: 'remotes',
+          remotes: await this.api.remotes(),
+          remote: this.workspaceState.get(this.remoteKey(msg.site), 'origin')
+        };
+      case 'setRemote':
+        await this.workspaceState.update(this.remoteKey(msg.site), msg.remote);
+        return { type: 'remote', remote: msg.remote };
       case 'unpushed': {
         const branch = msg.env === 'dev' ? 'master' : msg.env;
         return {
           type: 'unpushed',
           branch,
-          commits: await this.api.unpushedCommits(branch, {
+          commits: await this.api.unpushedCommits(msg.remote, branch, {
             fetch: msg.fetch
           })
         };
@@ -147,7 +162,7 @@ class DashboardViewProvider {
         return { type: 'lockInfo', env: msg.env, locked };
       }
       case 'push': {
-        await this.api.push(msg.site, msg.env, msg.branch);
+        await this.api.push(msg.site, msg.env, msg.remote, msg.branch);
         if (msg.sync) {
           await this.api.cloneContent(msg.site, msg.sync.from, msg.env, {
             db: msg.sync.db,
@@ -160,7 +175,7 @@ class DashboardViewProvider {
         return {
           type: 'unpushed',
           branch: msg.branch,
-          commits: await this.api.unpushedCommits(msg.branch)
+          commits: await this.api.unpushedCommits(msg.remote, msg.branch)
         };
       }
       case 'pending':
