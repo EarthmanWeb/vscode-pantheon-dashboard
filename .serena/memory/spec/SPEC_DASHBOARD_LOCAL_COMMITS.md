@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_LOCAL_COMMITS
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_LOCAL_COMMITS**
-
-[new-memory-justified: task requires one spec/SPEC_DASHBOARD_<SLUG> coverage-map memory per feature file, distinct in type and purpose from the existing dom/DOM_DASHBOARD_COMMITS behavior memory — this tracks Gherkin scenario -> test coverage status, not domain behavior]
-
----
 name: Dashboard Local Commits Spec Coverage
-description: Coverage map for unpushed local commits and push scenarios (tests/specs/dashboard-local-commits.feature).
+description: Coverage map for unpushed local commits, git-remote selection and push scenarios (tests/specs/dashboard-local-commits.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

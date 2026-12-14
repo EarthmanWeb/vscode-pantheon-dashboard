@@ -3,12 +3,39 @@ name: Dashboard Content Sync (database/files between envs)
 description: Sync Content flow (inline confirm, direction guards) including the server-side live-target enforcement fact.
 metadata:
   type: domain
+  keywords: [cloneContent, syncContent, contentSynced, env:clone-content, confirmFieldsHtml, toggleSyncConfirm]
 obligations:
-  - Require at least one of Database/Files checked before enabling the inline confirm's Sync button (`requireContent: true`).
-  - Never render a sync button/panel on the live card (`SYNC_KEYS = ['dev', 'test']`); treat this as a UI-only guard, not a server-side one.
+  - "Treat the live-target restriction as UI-only: panel.js case 'syncContent' and api.cloneContent do not validate the target env; keep the guard in SYNC_KEYS."
+  - "Exclude live from sync targets: SYNC_KEYS = ['dev', 'test'], so no sync button renders on the live card."
+  - "Allow live as a sync source; the from select lists ['dev','test','live', ...state.multidevs] minus the target itself."
+  - "Gate syncContent behind the inline confirm (openConfirm, never native showWarningMessage); Cancel resolves null and sends no request."
+  - "Open the confirm with 'Sync content into ${to}', sync, cc, yesLabel 'Sync', requireContent:true (Sync disabled until Database or Files checked)."
+  - "Clicking the sync icon while that card's Sync confirm is open closes it via toggleSyncConfirm instead of reopening."
+  - "case 'syncContent' has no pre-check: api.cloneContent(site, from, to, {db, files, cc}), showInformationMessage, return {type:'contentSynced'}."
+  - "api.cloneContent throws when neither db nor files is set; runs env:clone-content --yes with --db-only when !files, --files-only when !db, optional --cc."
+  - "Wait with waitForEnv(site, to, since, CLONE_TIMEOUT_MS), CLONE_TIMEOUT_MS = 1 hour (DB clones exceed the default 10-minute wait)."
+  - "Resolve the target via syncTarget(key): 'dev' -> state.devEnv, else the key itself (test)."
+  - "confirmFieldsHtml renders Database/Files checkboxes unchecked by default plus a Clear-caches-afterwards checkbox."
+  - "Send request({type:'syncContent', site, from, to, db, files, cc}) only after the confirm resolves non-null; on 'contentSynced' show 'Synced ${from} -> ${to}.'."
+  - "Offer deploy+sync only on the test-deploy confirm (sync: env === 'test'); the combined path reuses cloneContent in case 'deploy'/'push'."
 ---
 
-[new-memory-justified: orchestrator-assigned split of FEATURE_DASHBOARD into one domain memory per action (deploys/clear-cache/content-sync); distinct from dom/DOM_DASHBOARD_CONNECTION_MODE which covers SFTP/Git mode switching, not the sync action]
+# Dashboard Content Sync
+
+## Rules
+
+- Treat the live-target restriction as UI-ONLY. Do NOT assume server-side enforcement: `src/panel.js:handle` (`case 'syncContent'`) and `src/api.js:cloneContent` validate neither `to` nor `env` against an allowed-target list.
+- Why: a hand-crafted `syncContent` message with `to: 'live'` (modified webview or direct `postMessage` from a compromised script context) would still run `env:clone-content` against live with no guard.
+- Keep the guard in `SYNC_KEYS = ['dev', 'test']`; `live` is excluded, so no sync button/panel renders on the live card.
+- Allow `live` as a sync SOURCE: the `from` select lists `['dev','test','live', ...state.multidevs]` minus the target itself.
+- Gate `syncContent` behind the shared inline confirm (`openConfirm`); NEVER use native `vscode.window.showWarningMessage`. Cancel resolves `null` and sends no request.
+- Why: the confirm is client-side only and protects against accidental clicks, not against a malformed message bypassing the UI.
+- Keep `case 'syncContent'` free of pre-checks, confirm, and target-env restriction.
+- Throw in `api.cloneContent` when neither `db` nor `files` is set.
+- Use `CLONE_TIMEOUT_MS` = 1 hour (large-site DB clones run past the default 10-minute wait).
+- Close the sync confirm when the sync icon is clicked while that card's Sync confirm is open (`toggleSyncConfirm`, yesLabel `'Sync'`); do not reopen.
+- Offer combined deploy+sync only on the test-deploy confirm (`sync: env === 'test'` in `media/main.js:deployEnv`); live-deploy confirm has no sync fields. The path reuses `cloneContent` from `src/panel.js` `case 'deploy'` / `case 'push'` (`msg.sync`); see `mem:dom/DOM_DASHBOARD_DEPLOYS`.
+- Note: combined deploy+sync into live is unreachable from the deploy UI but still not blocked at the `syncContent` message layer.
 
 ## Flow
 
@@ -24,18 +51,6 @@ obligations:
 | Message handled | `src/panel.js:DashboardViewProvider/handle` (`case 'syncContent'`) | Calls `this.api.cloneContent(site, from, to, {db, files, cc})` unconditionally — no pre-check, no confirm, no target-env restriction; fires `vscode.window.showInformationMessage` naming what was synced; returns `{type:'contentSynced'}` |
 | Terminus call + wait | `src/api.js:PantheonApi/cloneContent` | Runs `env:clone-content --yes`; throws if neither `db` nor `files` set; `--db-only` when `!files`, `--files-only` when `!db`; optional `--cc`; waits via `waitForEnv(site, to, since, CLONE_TIMEOUT_MS)` — long timeout (`CLONE_TIMEOUT_MS` = 1 hour: large-site DB clones run past the default 10-minute wait) |
 | UI settle | `media/main.js:syncContent` | On `res.type === 'contentSynced'`: closes the panel implicitly (confirm already closed on Yes), shows `Synced ${from} -> ${to}.` status block |
-
-## Direction / guard rules — live-target restriction is UI-ONLY, confirmed
-
-- `live` is never offered as a sync **target** in the webview: `SYNC_KEYS` excludes `live`, so no sync button/panel renders on the live card.
-- This restriction is **NOT enforced server-side**. Checked directly in `src/panel.js:handle` (`case 'syncContent'`) and `src/api.js:cloneContent` — neither validates `to`/`env` against an allowed-target list. A hand-crafted `syncContent` message with `to: 'live'` (e.g. via a modified webview or direct `postMessage` from a malicious/compromised script context) would still execute `env:clone-content` against live with no guard.
-- `live` CAN be a sync **source** — the `from` select includes `live` when syncing into `dev` or `test` (excluded only when it equals the target itself).
-- Combined deploy+sync path (`msg.sync` on a `deploy` or `push` message) reuses `cloneContent` directly from `src/panel.js` `case 'deploy'` / `case 'push'` — see `mem:dom/DOM_DASHBOARD_DEPLOYS`. The test-deploy confirm is the only deploy path that offers sync; live-deploy's confirm has no sync fields (`sync: env === 'test'` in `media/main.js:deployEnv`), so combined deploy+sync into live is not reachable from the deploy UI either — but still not blocked at the `syncContent` message layer directly.
-
-## Confirm gating (resolved — no longer missing)
-
-- `syncContent` IS now gated by a confirm: `media/main.js:syncContent` opens the shared inline confirm panel (`openConfirm`) before sending the request; Cancel resolves `null` and no request is sent.
-- The confirm is client-side only (webview inline panel, not a native `vscode.window.showWarningMessage`) — `src/panel.js:handle` `case 'syncContent'` still has no server-side pre-check, consistent with the "live-target is UI-only" fact above: the confirm protects against accidental clicks, not against a malformed message bypassing the UI.
 
 ## Related
 

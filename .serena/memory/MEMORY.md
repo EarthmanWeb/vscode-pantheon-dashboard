@@ -11,9 +11,7 @@ The write_memory hook warns when these are violated; trim on the warning.
 
 ## Response & Style
 
-- [Response Format](Linked/vscode-pantheon-dashboard/memory/feedback/FEEDBACK_RESPONSE_FORMAT.md) — no conversational language, use functional/direct phrasing only
-- [Read docs = list memories](Linked/vscode-pantheon-dashboard/memory/feedback/FEEDBACK_READ_DOCS_MEANS_LIST.md) — "read the docs" means check MEMORY.md and use Serena to list_memories, not external docs
-- [Commit prefixes](feedback/FEEDBACK_COMMIT_PREFIXES.md) — `<type>: <change>` (no version suffix; patch auto-bumped by pre-commit hook); never "Bump version to …" subjects
+- [Commit prefixes](feature/FEATURE_DEV_STANDARDS.md) — `<type>: <change>` (no version suffix; patch auto-bumped by pre-commit hook); never "Bump version to …" subjects
 
 ## Features
 
@@ -59,3 +57,5 @@ The write_memory hook warns when these are violated; trim on the warning.
 | SPEC_    | Specifications    |
 | WF_      | Workflow states   |
 | WM_      | Session state     |
+- [Project obligations](claude/CLAUDE_OBLIGATIONS_PROJECT.md) — the project's overarching rules for all agents + routing rows
+- [PO Charter](po/PO_CHARTER.md) — product-owner charter: goals, priority policy, scope

@@ -3,14 +3,20 @@ name: Pantheon Dashboard
 description: Feature overview for the VS Code Pantheon Terminus dashboard — architecture layers, activation, message protocol, key files.
 metadata:
   type: feature
+  keywords: [PantheonApi, DashboardViewProvider, pantheonDashboard.site, pantheonDashboard.view, pantheonDashboard.remote, requestId, pantheon.yml, matchSite]
 obligations:
   - New Terminus calls go in `src/api.js`; VS Code API stays in `src/panel.js` / `extension.js`; the webview NEVER runs commands.
   - Every `PantheonApi` mutation MUST poll `workflow:list` via `waitForEnv` until workflows started since the operation are terminal before resolving.
+  - Read `mem:dom/DOM_DASHBOARD_MESSAGE_PROTOCOL` before adding or changing a webview message type, its `PantheonApi` call, response type, or error propagation.
 ---
 
-[new-memory-justified: orchestrator-specified new feature memory for the dashboard feature itself; index/INDEX_FEATURES is a navigation index and feature/FEATURE_DEV_STANDARDS is project-wide style/security standards — neither documents DASHBOARD's architecture, message protocol, or key symbols]
-
 # FEATURE_DASHBOARD - Pantheon Dashboard
+
+## Rules
+
+- Put new Terminus calls in `src/api.js`; keep VS Code API in `src/panel.js` / `extension.js`; NEVER run commands from the webview; build shell calls with arg arrays only (`src/shell.js`).
+  Poll `workflow:list` via `waitForEnv` in every `PantheonApi` mutation until workflows started since the operation are terminal, before resolving.
+- NEVER add native confirm dialogs (`vscode.window.showWarningMessage`) or `*Cancelled` response types to `src/panel.js`; gate destructive actions (mode-switch discard, clear-cache, content sync, push, deploy) with the inline webview confirm (`media/main.js:openConfirm`/`closeConfirm`, one `#<key>-confirm` slide-down panel per card); Cancel never sends the request.
 
 ## Feature Overview
 
@@ -50,9 +56,7 @@ src/shell.js  run(bin, args, cwd)  (login-shell execFile, arg arrays only)
 terminus / git CLIs
 ```
 
-Responses flow back host -> webview tagged with the same `requestId`; errors become `{ type: 'error', requestId, message }`.
-
-Destructive confirms (mode-switch discard, clear-cache, content sync, push, deploy) are now INLINE in the webview (`media/main.js:openConfirm`/`closeConfirm`, one `#<key>-confirm` slide-down panel per card) — `src/panel.js` has NO native confirm dialogs (`vscode.window.showWarningMessage`) and NO `*Cancelled` response types. Cancel in the webview simply never sends the request.
+- Responses flow host -> webview tagged with the same `requestId`; errors become `{ type: 'error', requestId, message }`.
 
 ## Activation
 
@@ -66,29 +70,13 @@ Destructive confirms (mode-switch discard, clear-cache, content sync, push, depl
 
 ## Message Protocol
 
-| webview `type`  | `PantheonApi` method(s) called               | Response `type`                  | Notes |
-| --------------- | --------------------------------------------- | --------------------------------- | ----- |
-| `reload`        | none                                          | (no response — triggers window reload) | Handled before `handle()`, bypasses try/catch |
-| `init`          | `whoami`, `listSites`, `matchSite` (via `resolveSite`) | `loggedOut` or `init` (email, site, sites) | Auth-failure regex routes to `loggedOut` |
-| `multidevs`     | `listMultidevs`                              | `multidevs` (envs)                |       |
-| `devInfo`       | `connectionMode`                             | `devInfo` (mode)                  |       |
-| `setMode`       | `diffstat` (git-mode guard) + `setMode` + `connectionMode` | `confirmModeSwitch` (count) or `devInfo` (mode) | Returns `confirmModeSwitch` when switching dev to git with non-empty diffstat and `!msg.confirmed`; webview opens its inline confirm and resends with `confirmed: true` |
-| `diffstat`      | `diffstat`                                   | `diffstat` (files)                |       |
-| `commit`        | `commit` + `diffstat`                        | `diffstat` (files)                |       |
-| `remotes`       | `remotes` + `workspaceState.get`             | `remotes` (remotes, remote)       | `remote` = saved per-site selection (`pantheonDashboard.remote.<site>`), default `origin`; a saved name missing from `remotes` is returned unchanged |
-| `setRemote`     | none (`workspaceState.update`)               | `remote` (remote)                 | Saves the selection per site; webview then re-runs the unpushed check |
-| `unpushed`      | `unpushedCommits(remote, branch, {fetch})`   | `unpushed` (branch, commits)      | `msg.remote` = selected remote; missing remote throws (see `mem:dom/DOM_DASHBOARD_COMMITS`) |
-| `syncContent`   | `cloneContent`                               | `contentSynced`                   | Webview gates this behind its own inline confirm BEFORE sending; `src/panel.js` has no server-side confirm or target-env restriction (see `mem:dom/DOM_DASHBOARD_CONTENT_SYNC`) |
-| `clearCache`    | `clearCache`                                 | `cacheCleared`                    | Webview gates this behind its own inline confirm BEFORE sending |
-| `push`          | `push(site, env, remote, branch)` + (`cloneContent` or `clearCache`, optional) + `unpushedCommits` | `unpushed` (branch, commits) | `msg.remote` = selected remote; webview gates this behind its own inline confirm BEFORE sending; `cloneContent` runs when `msg.sync` set, else `clearCache` when `msg.cc` set |
-| `pending`       | `pendingCommits`                             | `pending` (env, commits)          |       |
-| `workflows`     | `activeWorkflows`                            | `workflows` (active: `{env: [names]}`, finished: `{env: id}`) | Adaptive background poll from `pollWorkflows` (5s busy/active, 15s idle, immediate on panel visible); drives card spinners for workflows of any origin (see `mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING`) |
-| `lockInfo`      | `lockInfo`                                   | `lockInfo` (env, locked)          | Only `{ locked }` reaches the webview — credentials never leave the host (see `mem:dom/DOM_DASHBOARD_SITE_LOCK`) |
-| `lock`          | `lock` + `lockInfo`                          | `lockInfo` (env, locked)          | Webview collects username/password in its inline lock form BEFORE sending |
-| `unlock`        | `unlock` + `lockInfo`                        | `lockInfo` (env, locked)          | Webview gates this behind its own inline confirm BEFORE sending |
-| `deploy`        | `deploy` + (`cloneContent`, optional) + `pendingCommits` | `pending` (env, commits)  | Webview gates this behind its own inline confirm BEFORE sending; `cc: msg.cc && !msg.sync` passed to `deploy()`; `cc` rides the trailing `cloneContent` call instead when `msg.sync` is set |
+Messages are `{ type, requestId, ...payload }`; `route()` turns handler errors into `{ type: 'error', requestId, message }`.
 
-- Error propagation: any thrown error in `handle()` is caught by `route()` and posted as `{ type: 'error', requestId, message: err.message }`; the webview bridge rejects the pending request promise, and callers render it with `fail()` into the card's status area.
+## Routing
+
+| When | Read |
+| --- | --- |
+| Adding/changing a webview message type, its `PantheonApi` call, response type, or error propagation | `mem:dom/DOM_DASHBOARD_MESSAGE_PROTOCOL` |
 
 ## Key Files
 
@@ -105,25 +93,9 @@ Destructive confirms (mode-switch discard, clear-cache, content sync, push, depl
 
 ## Related Memories
 
-| Memory                                     | Relation                                              |
-| ------------------------------------------- | ------------------------------------------------------ |
-| `mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING`    | `waitForEnv` polling contract, downstream list refresh |
-| `mem:dom/DOM_DASHBOARD_CONNECTION_MODE`     | dev env SFTP/git mode toggle behavior                 |
-| `mem:dom/DOM_DASHBOARD_COMMITS`             | SFTP commit + git push/unpushed-commit flows          |
-| `mem:dom/DOM_DASHBOARD_DEPLOYS`             | pending-commit and deploy flow (dev->test->live)       |
-| `mem:dom/DOM_DASHBOARD_CLEAR_CACHE`         | clear-cache inline confirm + wait flow                |
-| `mem:dom/DOM_DASHBOARD_CONTENT_SYNC`        | `cloneContent` db/files/cc sync flow                  |
-| `mem:dom/DOM_DASHBOARD_SITE_LOCK`           | per-env basic-auth lock icon, lock form, unlock confirm |
-| `mem:spec/SPEC_DASHBOARD_SITE_LOCK`         | site-lock spec                                        |
-| `mem:feature/FEATURE_TESTS`                 | test runner, Gherkin spec conventions                 |
-| `mem:feature/FEATURE_DEV_STANDARDS`         | style, security, versioning, commit-prefix standards  |
-| `mem:spec/SPEC_DASHBOARD_SESSION`           | init/login/site-resolution spec                       |
-| `mem:spec/SPEC_DASHBOARD_CONNECTION_MODE`   | mode-toggle spec                                      |
-| `mem:spec/SPEC_DASHBOARD_LOCAL_COMMITS`     | diffstat/commit/push spec                             |
-| `mem:spec/SPEC_DASHBOARD_DEPLOY`            | deploy spec                                           |
-| `mem:spec/SPEC_DASHBOARD_CLEAR_CACHES`      | clear-cache spec                                      |
-| `mem:spec/SPEC_DASHBOARD_CONTENT_SYNC`      | content-sync spec                                     |
-| `mem:spec/SPEC_DASHBOARD_WORKFLOWS`         | workflow-polling spec                                 |
+- Domain: `mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING` (`waitForEnv` polling, downstream refresh); `mem:dom/DOM_DASHBOARD_CONNECTION_MODE` (SFTP/git mode toggle); `mem:dom/DOM_DASHBOARD_COMMITS` (SFTP commit, git push/unpushed); `mem:dom/DOM_DASHBOARD_DEPLOYS` (pending + deploy dev->test->live); `mem:dom/DOM_DASHBOARD_CLEAR_CACHE` (inline confirm + wait); `mem:dom/DOM_DASHBOARD_CONTENT_SYNC` (`cloneContent` db/files/cc); `mem:dom/DOM_DASHBOARD_SITE_LOCK` (lock icon, lock form, unlock confirm).
+- Feature: `mem:feature/FEATURE_TESTS` (runner, Gherkin conventions); `mem:feature/FEATURE_DEV_STANDARDS` (style, security, versioning, commit prefixes).
+- Specs: `mem:spec/SPEC_DASHBOARD_SITE_LOCK`; `mem:spec/SPEC_DASHBOARD_SESSION` (init/login/site); `mem:spec/SPEC_DASHBOARD_CONNECTION_MODE`; `mem:spec/SPEC_DASHBOARD_LOCAL_COMMITS` (diffstat/commit/push); `mem:spec/SPEC_DASHBOARD_DEPLOY`; `mem:spec/SPEC_DASHBOARD_CLEAR_CACHES`; `mem:spec/SPEC_DASHBOARD_CONTENT_SYNC`; `mem:spec/SPEC_DASHBOARD_WORKFLOWS`.
 
 ## Testing
 

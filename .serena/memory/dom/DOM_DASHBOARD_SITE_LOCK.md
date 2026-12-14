@@ -5,13 +5,33 @@ metadata:
   type: domain
   keywords: [lock, unlock, basic auth, lock:info, lock:enable, lock:disable, lockInfo, LOCK_POLL_MS, refreshLock]
 obligations:
-  - NEVER send the lock username or password from host to webview; lockInfo returns only `{ locked }`, tooltip says only "Locked"/"Public".
-  - Refresh lock status after the card's own refresh resolves, so a lock error is the last status write.
+  - "NEVER send lock credentials to the webview: lockInfo runs terminusJson(['lock:info', '<site>.<env>']) and returns ONLY {locked: Boolean}."
+  - "NEVER keep the password: Cancel sends nothing and closeConfirm clears the fields."
+  - "Pass lock:enable <site>.<env> <username> <password> and lock:disable <site>.<env> as arg arrays; capture since first, then waitForEnv."
+  - "panel.js case 'lock'/'unlock': api call -> info 'Locked <env>.'/'Unlocked <env>.' -> api.lockInfo -> {type:'lockInfo', env, locked}; case 'lockInfo' same reply."
+  - "Render [data-lock=<key>] left of Clear Caches on every card (order sync, lock, clear); initial codicon lock, title 'Checking lock…'."
+  - "setLockIcon(key, locked): codicon lock/unlock, title and aria-label ONLY 'Locked'/'Public', class locked tinted --vscode-editorWarning-foreground."
+  - "Lock target env: dev card -> state.devEnv (dev or selected multidev); test/live -> key."
+  - "toggleLock(key): close an open lock/unlock confirm (opts.lockConfirm) on the card; else class locked -> unlockEnv, otherwise lockEnv."
+  - "lockEnv: username + password fields, 'Lock' disabled until both set; spinner 'Locking <env>…'; send {type:'lock', site, env, username, password}."
+  - "unlockEnv: confirm 'Remove the password lock from <env>? It will be public.' (yes 'Unlock'); send {type:'unlock'}; status '<env> unlocked.'."
+  - "refreshLock(key): no spinner, no status on success, fail(err) on error; skip a watched card; ignore a stale reply when the dev env changed mid-flight."
+  - "Chain refreshLock AFTER refreshDev()/refreshPending(env) in refreshAll and on dev-env change, so a lock error is the last status write."
+  - "pollWorkflows reload(key) (watch end / finished-id change) calls refreshLock(key)."
+  - "LOCK_POLL_MS = 60000: a successful poll past it refreshes every idle card (not busy/watched, no open confirm); refreshAll resets lastLockPoll."
 ---
 
-[new-memory-justified: new site-lock capability; no existing dom/DOM_DASHBOARD_* memory covers basic-auth lock behavior]
-
 # DOM_DASHBOARD_SITE_LOCK
+
+## Rules
+
+- NEVER send lock credentials to the webview: `lockInfo` returns ONLY `{ locked: Boolean }`; username/password are dropped on the host.
+- NEVER keep the password: Cancel sends nothing; `closeConfirm` clears the fields.
+- Pass terminus args as arg arrays; capture `since` first, then `waitForEnv`.
+- Set icon title + aria-label to `Locked`/`Public` ONLY.
+- Chain `refreshLock` AFTER the card refresh so a lock error is the last status write.
+- Write nothing to status on `refreshLock` success; call `fail(err)` on error.
+- Skip `refreshLock` for a watched card; ignore a stale reply when the dev env changed mid-flight.
 
 ## Host (`src/api.js`, `src/panel.js`)
 
@@ -32,7 +52,6 @@ obligations:
 - `toggleLock(key)`: open lock/unlock confirm (`opts.lockConfirm`) on that card → close it; else `locked` class → `unlockEnv`, otherwise `lockEnv`.
 - `lockEnv`: `openConfirm` with username text + password (`type="password"`) fields, message `Lock <env> with a username and password`, yes `Lock` disabled until both non-empty → spinner `Locking <env>…` → `{type:'lock', site, env, username, password}` → icon from response, status `<env> locked.`.
 - `unlockEnv`: confirm `Remove the password lock from <env>? It will be public.`, yes `Unlock` → spinner `Unlocking <env>…` → `{type:'unlock'}` → status `<env> unlocked.`.
-- Cancel sends nothing; `closeConfirm` clears the fields (password never kept).
 
 ## Refresh Cadence
 

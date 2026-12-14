@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_CONTENT_SYNC
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_CONTENT_SYNC**
-
-[new-memory-justified: task requires one spec/SPEC_DASHBOARD_<SLUG> coverage-map memory per feature file, distinct in type and purpose from the existing dom/DOM_DASHBOARD_CONTENT_SYNC behavior memory — this tracks Gherkin scenario -> test coverage status, not domain behavior]
-
----
 name: Dashboard Content Sync Spec Coverage
-description: Coverage map for the Sync Content (clone database/files) panel scenarios (tests/specs/dashboard-content-sync.feature).
+description: Coverage map for the Sync Content (clone database/files) panel scenarios (tests/specs/dashboard-content-sync.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

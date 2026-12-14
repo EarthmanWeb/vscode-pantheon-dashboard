@@ -3,12 +3,32 @@ name: Dashboard Clear Caches (per-env icon button)
 description: Clear-cache icon button flow including the inline confirm panel and status text.
 metadata:
   type: domain
+  keywords: [clearCache, cacheCleared, env:clear-cache, openConfirm, state.devEnv]
 obligations:
-  - Gate `clearCache` behind the inline confirm panel (`openConfirm`) before sending the request.
-  - Keep status text free of "waiting for Pantheon" phrasing.
+  - "Gate clearCache behind the inline confirm in media/main.js:clearCache (openConfirm, 'Clear all caches on ${env}?'); Cancel resolves null and sends no request."
+  - "Send the clearCache request only after the confirm resolves non-null; no clearCacheCancelled response type exists."
+  - "Keep src/panel.js case 'clearCache' free of pre-checks: call api.clearCache(site, env) unconditionally, showInformationMessage, return {type:'cacheCleared'}."
+  - "Render the clear-cache iconButton (data-clear, codicon clear-all) on every card (dev, test, live); do not restrict it by SYNC_KEYS."
+  - "Resolve target env in clearCache(key): key 'dev' maps to state.devEnv; test/live use key directly."
+  - "Wire clicks via document.querySelectorAll('[data-clear]') -> clearCache(btn.dataset.clear) in skeleton()."
+  - "Run env:clear-cache in PantheonApi.clearCache, then waitForEnv(site, env, since) with default WAIT_TIMEOUT_MS."
+  - "Show spinner text 'Clearing caches on ${env}…' (no 'waiting for Pantheon' wording); setBusy(key, false) on success and on caught error."
+  - "On res.type 'cacheCleared' show status 'Caches cleared on ${env}.'; do not call refreshDownstream after a bare cache clear."
+  - "Call api.clearCache from case 'push' only when msg.cc is set and no msg.sync; case 'deploy' never calls clearCache, it passes cc to api.deploy() --cc."
 ---
 
-[new-memory-justified: orchestrator-assigned split of FEATURE_DASHBOARD into one domain memory per action (deploys/clear-cache/content-sync); distinct from dom/DOM_DASHBOARD_CONNECTION_MODE which covers SFTP/Git mode switching, not the cache action]
+# Dashboard Clear Caches
+
+## Rules
+
+- Gate the request behind the inline confirm (`openConfirm`) in `media/main.js:clearCache` BEFORE sending; confirm is client-side, not a server round-trip.
+- Send the request only after the confirm resolves non-null; Cancel never sends it.
+- Do NOT add a `clearCacheCancelled` response type; none exists on either side.
+- Keep `src/panel.js` `case 'clearCache'` free of pre-checks: call `api.clearCache` unconditionally.
+- Do NOT call `refreshDownstream` after a bare cache clear (`clearCache` in `media/main.js` does not).
+- Call `api.clearCache` from `src/panel.js` `case 'push'` only when `msg.cc` is set and no `msg.sync`.
+- Never call `clearCache` from `case 'deploy'`; pass `cc` through to `api.deploy()`'s own `--cc` flag (see `mem:dom/DOM_DASHBOARD_DEPLOYS`).
+- Render the icon on every card (`dev`, `test`, `live`); do NOT restrict it by `SYNC_KEYS` (unlike sync).
 
 ## Flow
 
@@ -23,12 +43,6 @@ obligations:
 | Message handled | `src/panel.js:DashboardViewProvider/handle` (`case 'clearCache'`) | Calls `this.api.clearCache(site, env)` unconditionally; fires `vscode.window.showInformationMessage`; returns `{type:'cacheCleared'}` |
 | Terminus call + wait | `src/api.js:PantheonApi/clearCache` | Runs `env:clear-cache`; then `waitForEnv(site, env, since)` with default `WAIT_TIMEOUT_MS` |
 | UI settle | `media/main.js:clearCache` | On `res.type === 'cacheCleared'`, shows `Caches cleared on ${env}.` status block; spinner clears via `setBusy(key, false)` in all cases (success or caught error) |
-
-## Notes
-
-- Confirm gating moved client-side: `src/panel.js` `case 'clearCache'` itself has no pre-check (calls `api.clearCache` unconditionally) — the confirm step happens in `media/main.js:clearCache` via the shared inline confirm panel BEFORE the request is sent, not as a server round-trip. No `clearCacheCancelled` response type exists; Cancel simply never sends the request.
-- `clearCache` is also invoked indirectly: `src/panel.js` `case 'push'` calls `api.clearCache` when `msg.cc` is set and no `msg.sync`; `case 'deploy'` does NOT call `clearCache` directly — it passes `cc` through to `api.deploy()`'s own `--cc` flag instead (see `mem:dom/DOM_DASHBOARD_DEPLOYS`).
-- No downstream refresh is triggered after a bare cache clear (`clearCache` in `media/main.js` does not call `refreshDownstream`).
 
 ## Related
 

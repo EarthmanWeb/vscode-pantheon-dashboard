@@ -5,8 +5,6 @@ metadata:
   type: spec
 ---
 
-[new-memory-justified: one spec/SPEC_DASHBOARD_<SLUG> coverage map per feature file; tracks scenario → test coverage, distinct from dom/DOM_DASHBOARD_SITE_LOCK behavior]
-
 # SPEC_DASHBOARD_SITE_LOCK
 
 ## Spec File
