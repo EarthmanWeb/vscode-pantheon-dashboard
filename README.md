@@ -76,9 +76,15 @@ git -C ~/.vscode/extensions/earthmanweb.pantheon-dashboard pull
 - **SFTP mode** — uncommitted changes on the server (`env:diffstat`) plus a
   commit message box (`env:commit`).
 - **Git mode** — local commits on the env's branch (`master` for dev, the env
-  name for a multidev) not yet pushed to origin, with a **Sync** button that
-  opens an inline confirm before pushing them (disabled when there is nothing
-  to sync).
+  name for a multidev) not yet pushed to the selected git remote, with a
+  **Sync** button that opens an inline confirm before pushing them (disabled
+  when there is nothing to sync).
+- **Git remote** — in Git mode the Dev card's **Remote** selector lists every
+  remote from `git remote`; fetch, the unpushed comparison
+  (`<remote>/<branch>..<branch>`), the background check and push all use it,
+  for dev and every multidev. The choice is saved per site in the VS Code
+  workspace state and restored on reload (default `origin`). A saved remote
+  that no longer exists shows as "(missing)" and the card shows the error.
 - **Test / Live** — commits waiting to be deployed (from Pantheon's
   `env:code-log` environment labels), a deploy-note box, and a Deploy button
   that opens an inline confirm before running `env:deploy --note`.
@@ -103,7 +109,7 @@ git -C ~/.vscode/extensions/earthmanweb.pantheon-dashboard pull
 - **Unpushed local commits** — the Dev card (Git mode) checks the local repo
   every 5 seconds without fetching, so new local commits show up
   automatically as "N unpushed local commit(s)". **Refresh** still fetches
-  origin for the up-to-date comparison.
+  the selected remote for the up-to-date comparison.
 - **Icons** — [Codicons](https://github.com/microsoft/vscode-codicons),
   VS Code's icon font, vendored in `media/codicons` (CC-BY-4.0 / MIT).
 

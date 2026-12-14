@@ -407,13 +407,16 @@ test('local-commits › Unpushed commits are listed (fetches origin then parses 
   const api = new PantheonApi('/tmp', {
     run: async (bin, args) => {
       calls.push([bin, ...args.slice(0, 2)]);
+      if (args[0] === 'remote') {
+        return 'origin\n';
+      }
       return args[0] === 'log' ? `${line}\n` : '';
     }
   });
-  const commits = await api.unpushedCommits('master');
+  const commits = await api.unpushedCommits('origin', 'master');
   // Then git fetches origin before listing unpushed commits
-  assert.deepEqual(calls[0], ['git', 'fetch', 'origin']);
-  assert.deepEqual(calls[1], ['git', 'log', 'origin/master..master']);
+  assert.deepEqual(calls[1], ['git', 'fetch', 'origin']);
+  assert.deepEqual(calls[2], ['git', 'log', 'origin/master..master']);
   // Then the commit is listed with its message, short hash, date and author
   assert.deepEqual(commits, [
     {
@@ -432,10 +435,10 @@ test('local-commits › A multidev compares its own branch', async () => {
       if (args[0] === 'log') {
         ranges.push(args[1]);
       }
-      return '';
+      return args[0] === 'remote' ? 'origin\n' : '';
     }
   });
-  await api.unpushedCommits('themes');
+  await api.unpushedCommits('origin', 'themes');
   // Then unpushed commits are computed for "origin/themes..themes"
   assert.deepEqual(ranges, ['origin/themes..themes']);
 });
@@ -445,12 +448,12 @@ test('local-commits › Refresh fetches origin first', async () => {
   const api = new PantheonApi('/tmp', {
     run: async (bin, args) => {
       calls.push(args[0]);
-      return '';
+      return args[0] === 'remote' ? 'origin\n' : '';
     }
   });
-  await api.unpushedCommits('master');
+  await api.unpushedCommits('origin', 'master');
   // Then git fetches origin before listing unpushed commits
-  assert.equal(calls[0], 'fetch');
+  assert.deepEqual(calls, ['remote', 'fetch', 'log']);
 });
 
 test('local-commits › Background check finds a new local commit without fetching (fetch: false)', async () => {
@@ -458,12 +461,15 @@ test('local-commits › Background check finds a new local commit without fetchi
   const api = new PantheonApi('/tmp', {
     run: async (bin, args) => {
       calls.push([bin, args[0]]);
-      return '';
+      return args[0] === 'remote' ? 'origin\n' : '';
     }
   });
-  await api.unpushedCommits('master', { fetch: false });
+  await api.unpushedCommits('origin', 'master', { fetch: false });
   // Then git did not fetch origin for the background check
-  assert.deepEqual(calls, [['git', 'log']]);
+  assert.deepEqual(calls, [
+    ['git', 'remote'],
+    ['git', 'log']
+  ]);
 });
 
 test('local-commits › Push only (push sends the branch to origin then waits for the env sync)', async () => {
@@ -472,14 +478,17 @@ test('local-commits › Push only (push sends the branch to origin then waits fo
     pollMs: 1,
     run: async (bin, args) => {
       calls.push([bin, ...args.slice(0, 3)]);
+      if (args[0] === 'remote') {
+        return 'origin\n';
+      }
       return args[0] === 'workflow:list' ? '{}' : '';
     }
   });
   // Then git pushes "master" to origin
-  await api.push('site', 'dev', 'master');
-  assert.deepEqual(calls[0], ['git', 'push', 'origin', 'master']);
+  await api.push('site', 'dev', 'origin', 'master');
+  assert.deepEqual(calls[1], ['git', 'push', 'origin', 'master']);
   // Then the host waits for the dev workflows
-  assert.equal(calls[1][1], 'workflow:list');
+  assert.equal(calls[2][1], 'workflow:list');
 });
 
 test('local-commits › Push then sync database and clear caches (cloneContent after push, api-level)', async () => {
@@ -488,10 +497,13 @@ test('local-commits › Push then sync database and clear caches (cloneContent a
     pollMs: 1,
     run: async (bin, args) => {
       calls.push(args.join(' '));
+      if (args[0] === 'remote') {
+        return 'origin\n';
+      }
       return args[0] === 'workflow:list' ? '{}' : '';
     }
   });
-  await api.push('site', 'dev', 'master');
+  await api.push('site', 'dev', 'origin', 'master');
   await api.cloneContent('site', 'live', 'dev', {
     db: true,
     files: false,
@@ -514,10 +526,13 @@ test('local-commits › Push then clear caches only (clearCache after push, api-
     pollMs: 1,
     run: async (bin, args) => {
       calls.push(args.join(' '));
+      if (args[0] === 'remote') {
+        return 'origin\n';
+      }
       return args[0] === 'workflow:list' ? '{}' : '';
     }
   });
-  await api.push('site', 'dev', 'master');
+  await api.push('site', 'dev', 'origin', 'master');
   await api.clearCache('site', 'dev');
   // Then caches are cleared on "dev"
   assert.ok(calls.some((c) => c.startsWith('env:clear-cache site.dev')));
@@ -529,11 +544,69 @@ test('local-commits › Push failure is shown in the card (git push rejects)', a
       if (args[0] === 'push') {
         throw new Error('rejected');
       }
-      return '';
+      return args[0] === 'remote' ? 'origin\n' : '';
     }
   });
   // Then the dev card shows the error "rejected"
-  await assert.rejects(() => api.push('site', 'dev', 'master'), /rejected/);
+  await assert.rejects(
+    () => api.push('site', 'dev', 'origin', 'master'),
+    /rejected/
+  );
+});
+
+test('local-commits › The dev card lists every git remote', async () => {
+  const api = new PantheonApi('/tmp', {
+    run: async (bin, args) => {
+      assert.deepEqual([bin, ...args], ['git', 'remote']);
+      return 'origin\nupstream\n';
+    }
+  });
+  // Then the remote selector lists "origin" and "upstream"
+  assert.deepEqual(await api.remotes(), ['origin', 'upstream']);
+});
+
+test('local-commits › Unpushed commits and push use the selected remote', async () => {
+  const calls = [];
+  const api = new PantheonApi('/tmp', {
+    pollMs: 1,
+    run: async (bin, args) => {
+      calls.push(args.slice(0, 3).join(' '));
+      if (args[0] === 'remote') {
+        return 'origin\nupstream\n';
+      }
+      return args[0] === 'workflow:list' ? '{}' : '';
+    }
+  });
+  await api.unpushedCommits('upstream', 'master');
+  await api.unpushedCommits('upstream', 'themes', { fetch: false });
+  await api.push('site', 'dev', 'upstream', 'master');
+  // Then git fetches "upstream" and compares "upstream/master..master"
+  assert.ok(calls.includes('fetch upstream master'));
+  assert.ok(calls.some((c) => c.startsWith('log upstream/master..master')));
+  // And a multidev compares "upstream/themes..themes"
+  assert.ok(calls.some((c) => c.startsWith('log upstream/themes..themes')));
+  // And git pushes "master" to "upstream"
+  assert.ok(calls.includes('push upstream master'));
+  assert.ok(!calls.some((c) => c.includes('origin')));
+});
+
+test('local-commits › A saved remote that no longer exists is an error', async () => {
+  const calls = [];
+  const api = new PantheonApi('/tmp', {
+    run: async (bin, args) => {
+      calls.push(args[0]);
+      return args[0] === 'remote' ? 'origin\n' : '';
+    }
+  });
+  const missing = /Git remote "gone" does not exist in this workspace/;
+  // Then the dev card shows the missing-remote error
+  await assert.rejects(() => api.unpushedCommits('gone', 'master'), missing);
+  await assert.rejects(
+    () => api.push('site', 'dev', 'gone', 'master'),
+    missing
+  );
+  // And nothing is fetched, compared or pushed
+  assert.deepEqual(calls, ['remote', 'remote']);
 });
 
 // ── dashboard-content-sync.feature ──
@@ -1066,10 +1139,10 @@ test('local-commits › Unpushed commits keep full history (no --first-parent)',
   const api = new PantheonApi('/tmp', {
     run: async (bin, args) => {
       calls.push(args);
-      return '';
+      return args[0] === 'remote' ? 'origin\n' : '';
     }
   });
-  await api.unpushedCommits('master');
+  await api.unpushedCommits('origin', 'master');
   const log = calls.find((a) => a[0] === 'log');
   assert.ok(!log.includes('--first-parent'));
 });

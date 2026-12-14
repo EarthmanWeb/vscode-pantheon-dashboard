@@ -7,7 +7,7 @@
 // media/main.js through tests/helpers/webview.js (jsdom).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { load, boot } = require('./helpers/webview');
+const { load, boot, replyRemotes } = require('./helpers/webview');
 
 const hasSpinner = (h, key) => {
   const elm = h.$(`#${key}-status`);
@@ -101,6 +101,7 @@ test('session › Switching site refreshes every card', async () => {
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
 
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'master', commits: [] });
@@ -221,6 +222,7 @@ test('connection-mode › Switching to Git with no uncommitted changes needs no 
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'master', commits: [] });
@@ -284,6 +286,7 @@ test('connection-mode › Confirming the Git switch discards changes (resends co
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'master', commits: [] });
@@ -503,6 +506,7 @@ test('local-commits › A multidev compares its own branch', async () => {
   // (the webview sends env:"themes"; the origin/..branch range itself is
   // computed host-side — see tests/api.test.js "A multidev compares its own
   // branch" — here we assert the webview requests the right env).
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   assert.equal(unpushedMsg.env, 'themes');
@@ -530,6 +534,7 @@ test('local-commits › Refresh fetches origin first (webview does not pass fetc
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
 
   // When the dev card loads
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   // Then git fetches origin before listing unpushed commits (webview sends
@@ -654,6 +659,134 @@ test('local-commits › Background check pauses: dashboard is hidden', async () 
   await new Promise((resolve) => setImmediate(resolve));
   // Then no background check is sent
   assert.equal(h.posted.filter((m) => m.type === 'unpushed').length, before);
+});
+
+test('local-commits › The dev card lists every git remote', async () => {
+  const h = load();
+  // Given the workspace has git remotes "origin" and "upstream"
+  await boot(h, { devMode: 'git', remotes: ['origin', 'upstream'] });
+  // Then the dev card shows a remote selector listing "origin" and "upstream"
+  assert.equal(h.$('#dev-remotebox').hidden, false);
+  const options = [...h.$('#dev-remote').querySelectorAll('option')].map(
+    (o) => o.value
+  );
+  assert.deepEqual(options, ['origin', 'upstream']);
+  // And with nothing saved "origin" is selected
+  assert.equal(h.$('#dev-remote').value, 'origin');
+  const remotesMsg = h.posted.find((m) => m.type === 'remotes');
+  assert.equal(remotesMsg.site, 'example-site');
+});
+
+test('local-commits › The remote selector is hidden in SFTP mode', async () => {
+  const h = load();
+  await boot(h, { devMode: 'sftp' });
+  assert.equal(h.$('#dev-remotebox').hidden, true);
+});
+
+test('local-commits › A reload restores the saved remote', async () => {
+  const h = load();
+  // Given "upstream" was saved as the remote
+  await boot(h, {
+    devMode: 'git',
+    remotes: ['origin', 'upstream'],
+    remote: 'upstream'
+  });
+  // Then the remote selector shows "upstream"
+  assert.equal(h.$('#dev-remote').value, 'upstream');
+  // And unpushed commits are computed against "upstream"
+  const unpushedMsg = h.posted.find((m) => m.type === 'unpushed');
+  assert.equal(unpushedMsg.remote, 'upstream');
+  // And the clean status names "upstream/master"
+  assert.ok(
+    h
+      .text('#dev-body')
+      .includes('Status: Local master matches upstream/master.')
+  );
+  // And the background check uses "upstream" without fetching
+  h.tick(5000);
+  const pollMsg = await h.nextRequest('unpushed');
+  h.consume(pollMsg);
+  assert.equal(pollMsg.remote, 'upstream');
+  assert.equal(pollMsg.fetch, false);
+  h.reply(pollMsg, { type: 'unpushed', branch: 'master', commits: [] });
+});
+
+test('local-commits › Changing the remote saves it and re-checks unpushed commits', async () => {
+  const h = load();
+  await boot(h, { devMode: 'git', remotes: ['origin', 'upstream'] });
+  // When the user selects remote "upstream"
+  const select = h.$('#dev-remote');
+  select.value = 'upstream';
+  select.dispatchEvent(new h.window.Event('change', { bubbles: true }));
+  // Then the host is asked to save "upstream" for the site
+  const saveMsg = await h.nextRequest('setRemote');
+  h.consume(saveMsg);
+  assert.equal(saveMsg.site, 'example-site');
+  assert.equal(saveMsg.remote, 'upstream');
+  h.reply(saveMsg, { type: 'remote', remote: 'upstream' });
+  // And unpushed commits are re-checked against "upstream"
+  const devInfoMsg = await h.nextRequest('devInfo');
+  h.consume(devInfoMsg);
+  h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h, ['origin', 'upstream'], 'upstream');
+  const unpushedMsg = await h.nextRequest('unpushed');
+  h.consume(unpushedMsg);
+  assert.equal(unpushedMsg.remote, 'upstream');
+  assert.equal(unpushedMsg.fetch, undefined);
+  h.reply(unpushedMsg, { type: 'unpushed', branch: 'master', commits: [] });
+});
+
+test('local-commits › A saved remote that no longer exists is an error', async () => {
+  const h = load();
+  // Given the saved remote "gone" is not in `git remote`
+  await boot(h, {
+    devMode: 'git',
+    remotes: ['origin'],
+    remote: 'gone',
+    unpushedError: 'Git remote "gone" does not exist in this workspace.'
+  });
+  // Then the selector keeps "gone" selected, marked missing (no fallback)
+  assert.equal(h.$('#dev-remote').value, 'gone');
+  assert.equal(h.$('#dev-remote option:checked').textContent, 'gone (missing)');
+  // And the dev card shows the error
+  assert.equal(
+    h.text('#dev-status .error'),
+    'Git remote "gone" does not exist in this workspace.'
+  );
+});
+
+test('local-commits › Push confirm names the selected remote', async () => {
+  const h = load();
+  // Given remote "upstream" is selected and "master" has 1 unpushed commit
+  await boot(h, {
+    devMode: 'git',
+    remotes: ['origin', 'upstream'],
+    remote: 'upstream',
+    unpushedCommits: [
+      {
+        hash: 'a1',
+        author: 'Terry',
+        datetime: '2026-10-02T10:00:00-07:00',
+        message: 'one'
+      }
+    ]
+  });
+  // When the user clicks "Sync to Dev"
+  h.click('#dev-sync');
+  await new Promise((resolve) => setImmediate(resolve));
+  // Then the confirm reads "Push 1 commit(s) to upstream/master? ..."
+  assert.equal(
+    h.text('#dev-confirm-msg'),
+    'Push 1 commit(s) to upstream/master? This deploys to dev.'
+  );
+  // When the user clicks "Push"
+  h.click('#dev-confirm-yes');
+  const pushMsg = await h.nextRequest('push');
+  h.consume(pushMsg);
+  // Then git pushes "master" to "upstream"
+  assert.equal(pushMsg.remote, 'upstream');
+  assert.equal(pushMsg.branch, 'master');
+  h.reply(pushMsg, { type: 'unpushed', branch: 'master', commits: [] });
 });
 
 test('local-commits › Push asks inline before running', async () => {
@@ -1411,6 +1544,7 @@ test('clear-caches › The dev card targets the selected multidev', async () => 
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'themes', commits: [] });
@@ -1672,6 +1806,7 @@ test('content-sync › Changing the dev environment closes the dev panel', async
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'themes', commits: [] });
@@ -1808,6 +1943,7 @@ test('workflows › A running workflow on the selected multidev shows the dev sp
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'themes', commits: [] });
@@ -2114,6 +2250,7 @@ test('site-lock › The dev card follows the selected multidev', async () => {
   const devInfoMsg = await h.nextRequest('devInfo');
   h.consume(devInfoMsg);
   h.reply(devInfoMsg, { type: 'devInfo', mode: 'git' });
+  await replyRemotes(h);
   const unpushedMsg = await h.nextRequest('unpushed');
   h.consume(unpushedMsg);
   h.reply(unpushedMsg, { type: 'unpushed', branch: 'themes', commits: [] });
@@ -2348,7 +2485,13 @@ test('site-lock › A lock status error is not wiped by the card refresh', async
     site: 'example-site',
     sites: ['example-site']
   });
-  for (const type of ['workflows', 'multidevs', 'devInfo', 'unpushed']) {
+  for (const type of [
+    'workflows',
+    'multidevs',
+    'devInfo',
+    'remotes',
+    'unpushed'
+  ]) {
     const msg = await h.nextRequest(type);
     h.consume(msg);
     h.reply(
@@ -2357,6 +2500,7 @@ test('site-lock › A lock status error is not wiped by the card refresh', async
         workflows: { type, active: {}, finished: {} },
         multidevs: { type, envs: [] },
         devInfo: { type, mode: 'git' },
+        remotes: { type, remotes: ['origin'], remote: 'origin' },
         unpushed: { type, branch: 'master', commits: [] }
       }[type]
     );

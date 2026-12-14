@@ -38,7 +38,10 @@
     envsSite: null,
     multidevs: [],
     unpushedCount: 0,
-    unpushedSig: null
+    unpushedSig: null,
+    // Git remote the dev card fetches from and pushes to (saved host-side).
+    remote: null,
+    remotes: []
   };
   // Cards that offer content sync (live is never a sync target).
   const SYNC_KEYS = ['dev', 'test'];
@@ -163,7 +166,7 @@
     state.unpushedSig = commits.map((c) => c.hash).join();
     const status = commits.length
       ? `<p class="empty">${commits.length} unpushed local commit(s)</p>`
-      : `<div class="statusblock">Status: Local ${esc(branch)} matches origin/${esc(branch)}.</div>`;
+      : `<div class="statusblock">Status: Local ${esc(branch)} matches ${esc(state.remote)}/${esc(branch)}.</div>`;
     const list = commits.length
       ? `<div class="${listClass(commits)}">${commitList(commits)}</div>`
       : '';
@@ -259,6 +262,7 @@
             <button data-mode="sftp">SFTP</button>
             <button data-mode="git">Git</button>
           </div>
+          <label class="remote" id="dev-remotebox" hidden>Remote <select id="dev-remote"></select></label>
           <div class="status" id="dev-status"></div>
           <div class="commitbox" id="dev-commitbox" hidden>
             <textarea id="dev-message" rows="3" placeholder="Commit message"></textarea>
@@ -294,6 +298,9 @@
       closeConfirm('dev');
       refreshDev().then(() => refreshLock('dev'));
     });
+    byId('dev-remote').addEventListener('change', (event) => {
+      selectRemote(event.target.value);
+    });
     byId('dev-toggle').addEventListener('click', (event) => {
       const mode = event.target.dataset && event.target.dataset.mode;
       if (mode) {
@@ -317,6 +324,7 @@
     state.devMode = mode;
     byId('dev-badge').textContent = mode.toUpperCase();
     byId('dev-commitbox').hidden = mode !== 'sftp';
+    byId('dev-remotebox').hidden = mode !== 'git';
     document.querySelectorAll('#dev-toggle button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === mode);
     });
@@ -389,8 +397,17 @@
         });
         renderDiffstat(files);
       } else {
-        setStatus('dev', spin('Fetching local commits not pushed to origin…'));
-        const { branch, commits } = await request({ type: 'unpushed', env });
+        setStatus('dev', spin('Reading git remotes…'));
+        await loadRemotes();
+        setStatus(
+          'dev',
+          spin(`Fetching local commits not pushed to ${state.remote}…`)
+        );
+        const { branch, commits } = await request({
+          type: 'unpushed',
+          env,
+          remote: state.remote
+        });
         renderUnpushed(branch, commits);
       }
       setStatus('dev', '');
@@ -399,6 +416,38 @@
     }
     setBusy('dev', false);
     syncButtons();
+  };
+
+  // Remote list from `git remote` plus the host's saved selection. A saved
+  // remote missing from the list stays selected (marked missing) so the
+  // host's unpushed check fails with its error in the card.
+  const loadRemotes = async () => {
+    const { remotes, remote } = await request({
+      type: 'remotes',
+      site: state.site
+    });
+    state.remotes = remotes;
+    state.remote = remote;
+    const names = remotes.includes(remote) ? remotes : [...remotes, remote];
+    byId('dev-remote').innerHTML = names
+      .map(
+        (r) =>
+          `<option value="${esc(r)}"${r === remote ? ' selected' : ''}>${esc(r)}${remotes.includes(r) ? '' : ' (missing)'}</option>`
+      )
+      .join('');
+  };
+
+  // Save the new remote host-side, then re-check unpushed commits against it.
+  const selectRemote = async (remote) => {
+    closeConfirm('dev');
+    try {
+      await request({ type: 'setRemote', site: state.site, remote });
+    } catch (err) {
+      setStatus('dev', fail(err));
+      return;
+    }
+    state.remote = remote;
+    await refreshDev();
   };
 
   // Multidev envs offer the same controls as dev; reload the list per site.
@@ -748,14 +797,21 @@
     }
     polling = true;
     const env = state.devEnv;
+    const remote = state.remote;
     try {
       const { branch, commits } = await request({
         type: 'unpushed',
         env,
+        remote,
         fetch: false
       });
       const sig = commits.map((c) => c.hash).join();
-      if (env === state.devEnv && devIdle() && sig !== state.unpushedSig) {
+      if (
+        env === state.devEnv &&
+        remote === state.remote &&
+        devIdle() &&
+        sig !== state.unpushedSig
+      ) {
         renderUnpushed(branch, commits);
         syncButtons();
       }
@@ -898,11 +954,11 @@
     DOWNSTREAM[key].forEach(refreshPending);
   };
 
-  // Git mode: push local commits to origin, deploying them to the env.
+  // Git mode: push local commits to the selected remote, deploying them.
   const syncDev = async (branch, count) => {
     const env = state.devEnv;
     const res = await openConfirm('dev', {
-      message: `Push ${count} commit(s) to origin/${branch}? This deploys to ${env}.`,
+      message: `Push ${count} commit(s) to ${state.remote}/${branch}? This deploys to ${env}.`,
       sync: true,
       cc: true,
       yesLabel: 'Push'
@@ -911,12 +967,13 @@
       return;
     }
     setBusy('dev', true);
-    setStatus('dev', spin(`Pushing to origin/${branch}…`));
+    setStatus('dev', spin(`Pushing to ${state.remote}/${branch}…`));
     try {
       const result = await request({
         type: 'push',
         site: state.site,
         env,
+        remote: state.remote,
         branch,
         count,
         cc: res.cc,

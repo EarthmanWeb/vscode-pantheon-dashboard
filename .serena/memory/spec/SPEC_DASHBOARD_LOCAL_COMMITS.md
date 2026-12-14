@@ -45,11 +45,19 @@ metadata:
 | Push then sync database and clear caches                         | push then cloneContent w/ cc                      | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
 | Push then clear caches only                                       | push then clearCache                              | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
 | Push failure is shown in the card                                 | git push rejects -> error surfaced                | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
+| The dev card lists every git remote                               | `git remote` -> selector, default origin          | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
+| The remote selector is hidden in SFTP mode                        | sftp -> `#dev-remotebox` hidden                   | Yes         | Yes    | `tests/webview.test.js`                        |
+| Unpushed commits and push use the selected remote                 | fetch/log/poll/push use `<remote>`                | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
+| Changing the remote saves it and re-checks unpushed commits       | setRemote -> workspaceState -> unpushed re-run    | Yes         | Yes    | `tests/panel.test.js`, `tests/webview.test.js` |
+| A reload restores the saved remote                                | saved per site -> selector + requests              | Yes         | Yes    | `tests/panel.test.js`, `tests/webview.test.js` |
+| A saved remote that no longer exists is an error                  | assertRemote throws -> "(missing)" + card error   | Yes         | Yes    | `tests/api.test.js`, `tests/panel.test.js`, `tests/webview.test.js` |
+| Push confirm names the selected remote                            | confirm text + push payload remote                | Yes         | Yes    | `tests/webview.test.js`                        |
 
 ## Linked Artifacts
 
-- `src/api.js` (`PantheonApi.unpushedCommits`, `push`, `cloneContent`, `clearCache`)
-- `src/panel.js` (`unpushed`, `push` handlers)
-- `media/main.js` (`renderUnpushed`, `pollUnpushed`, `syncDev`)
+- `src/api.js` (`PantheonApi.remotes`, `assertRemote`, `unpushedCommits`, `push`, `cloneContent`, `clearCache`)
+- `src/panel.js` (`remotes`, `setRemote`, `unpushed`, `push` handlers, `remoteKey`)
+- `media/main.js` (`loadRemotes`, `selectRemote`, `renderUnpushed`, `pollUnpushed`, `syncDev`)
+- `tests/helpers/webview.js` (`replyRemotes`, `boot` options `remotes`/`remote`/`unpushedError`)
 - `tests/api.test.js` (`local-commits › *`), `tests/panel.test.js` (`local-commits › *`), `tests/webview.test.js` (`local-commits › *`)
 - `mem:dom/DOM_DASHBOARD_COMMITS` — domain behavior detail for this feature

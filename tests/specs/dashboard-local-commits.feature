@@ -1,8 +1,9 @@
 @dashboard
 Feature: Unpushed local commits and pushing
-  In Git mode the dev card lists local commits not yet pushed to origin,
-  checks the local repo in the background, and pushes with an inline confirm
-  that can also sync content and clear caches afterwards.
+  In Git mode the dev card lists local commits not yet pushed to the selected
+  git remote (origin unless the operator picks another), checks the local repo
+  in the background, and pushes with an inline confirm that can also sync
+  content and clear caches afterwards.
 
   Background:
     Given the dev environment is in "git" mode
@@ -96,3 +97,46 @@ Feature: Unpushed local commits and pushing
     Given git push fails with "rejected"
     When the user confirms the push
     Then the dev card shows the error "rejected"
+
+  Scenario: The dev card lists every git remote
+    Given the workspace has git remotes "origin" and "upstream"
+    When the dev card loads
+    Then the dev card shows a remote selector listing "origin" and "upstream"
+    And with nothing saved "origin" is selected
+
+  Scenario: The remote selector is hidden in SFTP mode
+    Given the dev environment is in "sftp" mode
+    When the dev card loads
+    Then no remote selector is shown
+
+  Scenario: Unpushed commits and push use the selected remote
+    Given remote "upstream" is selected
+    When the dev card loads for "dev" and for multidev "themes"
+    Then git fetches "upstream" and compares "upstream/master..master"
+    And a multidev compares "upstream/themes..themes"
+    And the background check uses "upstream" without fetching
+    And git pushes "master" to "upstream"
+
+  Scenario: Changing the remote saves it and re-checks unpushed commits
+    Given the workspace has git remotes "origin" and "upstream"
+    When the user selects remote "upstream"
+    Then the choice is saved immediately in workspaceState, keyed by site
+    And unpushed commits are re-checked against "upstream"
+
+  Scenario: A reload restores the saved remote
+    Given "upstream" was saved as the remote for the site
+    When the dashboard reloads
+    Then the remote selector shows "upstream"
+    And another site keeps its own selection
+
+  Scenario: A saved remote that no longer exists is an error
+    Given the saved remote "gone" is not in `git remote`
+    When the dev card loads
+    Then the selector keeps "gone" selected, marked missing
+    And the dev card shows the error 'Git remote "gone" does not exist in this workspace.'
+    And nothing is fetched, compared or pushed
+
+  Scenario: Push confirm names the selected remote
+    Given remote "upstream" is selected and "master" has 1 unpushed commit
+    When the user clicks "Sync to Dev"
+    Then the inline confirm reads "Push 1 commit(s) to upstream/master? This deploys to dev."
