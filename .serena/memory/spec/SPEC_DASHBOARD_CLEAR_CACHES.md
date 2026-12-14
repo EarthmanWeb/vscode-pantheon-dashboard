@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_CLEAR_CACHES
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_CLEAR_CACHES**
-
-[new-memory-justified: task requires one spec/SPEC_DASHBOARD_<SLUG> coverage-map memory per feature file, distinct in type and purpose from the existing dom/DOM_DASHBOARD_CLEAR_CACHE behavior memory — this tracks Gherkin scenario -> test coverage status, not domain behavior]
-
----
 name: Dashboard Clear Caches Spec Coverage
-description: Coverage map for the per-card Clear Caches confirm-and-run flow (tests/specs/dashboard-clear-caches.feature).
+description: Coverage map for the per-card Clear Caches confirm-and-run flow (tests/specs/dashboard-clear-caches.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

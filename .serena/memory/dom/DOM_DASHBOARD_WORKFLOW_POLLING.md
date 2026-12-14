@@ -1,16 +1,35 @@
 ---
 name: Dashboard Workflow Polling
-description: waitForEnv polling contract shared by every mutating PantheonApi call, plus downstream refresh after a card settles.
+description: waitForEnv polling contract shared by every mutating PantheonApi call, plus downstream refresh after a card settles; hub for the background workflow watch.
 metadata:
   type: domain
+  keywords: [waitForEnv, workflow:list, activeWorkflows, pollWorkflows, refreshDownstream, DOWNSTREAM, cardEnv]
 obligations:
-  - Capture `since = Date.now() / 1000` BEFORE issuing the terminus/git command, then pass it to `waitForEnv`.
-  - Never wait on workflows matching `BACKGROUND_WORKFLOWS` (Pantheon housekeeping) — exclude them from the poll window.
+  - "Capture since = Date.now() / 1000 BEFORE the command in every mutator (setMode, commit, deploy, clearCache, cloneContent, push), then waitForEnv."
+  - "NEVER wait on BACKGROUND_WORKFLOWS (Pantheon housekeeping: package index refresh, automated backup); exclude them from the window."
+  - "Workflow window: w.env === env && w.started_at >= sinceEpoch - 120 (120 s clock-skew margin); NEVER compare without the margin."
+  - "waitForEnv ALWAYS calls workflowList directly, NEVER joins an older in-flight call, so its data never predates the mutation."
+  - "Read-only methods (listSites, listMultidevs, connectionMode, diffstat, unpushedCommits, pendingCommits, whoami, activeWorkflows) never call waitForEnv."
+  - "waitForEnv polls terminus workflow:list <site> every pollMs (default 4000) until no in-window workflow on env is active; terminal = succeeded, failed, aborted."
+  - "All terminal and any failed -> throw 'Pantheon workflow failed: <name>' for the FIRST failed workflow only."
+  - "Still active past Date.now() + timeoutMs -> throw 'Timed out waiting for workflows on <env>: <active names>'."
+  - "Default WAIT_TIMEOUT_MS = 10 min; cloneContent uses CLONE_TIMEOUT_MS = 60 min and waits on the target env."
+  - "pollWorkflows/watch/settle/loadSite/deploy-blocking/cadence work: read mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING_WATCH first."
+  - "pollMs and waitTimeoutMs are PantheonApi constructor options; tests inject small values (pollMs: 1)."
+  - "DOWNSTREAM: dev -> [test, live], test -> [live], live -> []; refreshDownstream is a no-op for the dev card on a multidev."
+  - "Call refreshDownstream from commitDev, syncDev, deployEnv AFTER setBusy(key, false), after try/catch, so a failed workflow still refreshes downstream."
+  - "refreshPending(env) re-requests {type:'pending', site, env} and re-renders list and badge; a card's own spinner settles independently of downstream."
 ---
 
 [new-memory-justified: orchestrator-specified new domain memory for the waitForEnv polling contract; dom/DOM_DASHBOARD_CONNECTION_MODE covers the SFTP/git mode toggle behavior, a different concern (referenced as a sibling memory in feature/FEATURE_DASHBOARD's Related Memories table), not the polling/wait mechanism itself]
 
 # DOM_DASHBOARD_WORKFLOW_POLLING
+
+## Routing
+
+| When                                                                                          | Read                                         |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Editing `activeWorkflows`, `pollWorkflows`, watch spinners, deploy blocking, cadence, settle detection, `loadSite` order | `mem:dom/DOM_DASHBOARD_WORKFLOW_POLLING_WATCH` |
 
 ## waitForEnv Contract (`src/api.js`)
 
@@ -23,45 +42,20 @@ obligations:
 - Timeout: if any workflow is still active past `deadline = Date.now() + timeoutMs`, throw `Timed out waiting for workflows on <env>: <comma-joined active workflow names>`.
 - Default timeout `WAIT_TIMEOUT_MS` = 10 minutes; `cloneContent` overrides with `CLONE_TIMEOUT_MS` = 60 minutes (database clones of large sites run long).
 - `pollMs` and `waitTimeoutMs` are constructor options on `PantheonApi` — tests inject small values (`pollMs: 1`) to avoid real sleeps.
+- `waitForEnv` (`src/api.js:293`) ALWAYS calls `workflowList` directly (single-flight detail in the watch child).
 
 ## Callers (every one captures `since` first, then waits)
 
-| Method         | Command issued before waiting              |
-| -------------- | -------------------------------------------- |
-| `setMode`      | `connection:set <site.env> <mode> --yes`    |
-| `commit`       | `env:commit <site.env> --message=<msg>`     |
-| `deploy`       | `env:deploy <site.env> --note=<note>`       |
-| `clearCache`   | `env:clear-cache <site.env>`                |
-| `cloneContent` | `env:clone-content <site.from> <to> --yes [--db-only|--files-only] [--cc]` — waits on `to`, with `CLONE_TIMEOUT_MS` |
-| `push`         | `git push origin <branch>` — waits on `env` (Pantheon deploys the pushed branch) |
+| Method         | Command issued before waiting                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `setMode`      | `connection:set <site.env> <mode> --yes`                                                                           |
+| `commit`       | `env:commit <site.env> --message=<msg>`                                                                            |
+| `deploy`       | `env:deploy <site.env> --note=<note>`                                                                              |
+| `clearCache`   | `env:clear-cache <site.env>`                                                                                       |
+| `cloneContent` | `env:clone-content <site.from> <to> --yes [--db-only\|--files-only] [--cc]` — waits on `to`, with `CLONE_TIMEOUT_MS` |
+| `push`         | `git push origin <branch>` — waits on `env` (Pantheon deploys the pushed branch)                                   |
 
 `listSites`, `listMultidevs`, `connectionMode`, `diffstat`, `unpushedCommits`, `pendingCommits`, `whoami` are read-only and do NOT call `waitForEnv`.
-
-## Background Workflow Watch (any origin)
-
-- Single-flight list (`src/api.js:202-211` `workflowList(site)`): records `this.workflowListInflight = { site, promise }`, cleared in `.finally` when still the same entry. `activeWorkflows` (`:217-221`) reuses that in-flight promise when `inflight.site === site`, else calls `workflowList`. `waitForEnv` (`:293`) ALWAYS calls `workflowList` directly — NEVER joins an older call, so its data NEVER predates the mutation it waits on.
-- Host: `src/api.js:PantheonApi.activeWorkflows(site)` — ONE (possibly shared in-flight) `workflow:list <site>` call, returns `{ active, finished }`. `active` = `{ <env>: [<workflow name>, ...] }` for non-terminal workflows not matching `BACKGROUND_WORKFLOWS`; `{}` when none. `finished` = `{ <env>: <id> }` — id of the newest (largest `finished_at`) terminal (succeeded/failed/aborted) non-`BACKGROUND_WORKFLOWS` workflow on that env; env absent when none. Read-only, NEVER calls `waitForEnv`. Routed by `src/panel.js` `case 'workflows'` → `{ type: 'workflows', active, finished }`.
-- Load order: `media/main.js:loadSite()` (called by `init()` and the site-select change; NOT the Refresh button) drops the old site's watches, resets the finished baseline, `await pollWorkflows()` once, THEN `refreshAll()` — deploy blocking (`activeByEnv`/`UPSTREAM` in `syncButtons`) and watch spinners apply before any card data loads. `refreshDev`/`refreshPending`/`refreshLock` return early for a watched card (its watch-end `reload` refreshes it), so a refresh's `setBusy(false)` never un-busies a watched card. A load-time poll error is overwritten by the following `refreshAll` statuses.
-- Deploy blocking: `syncButtons()` disables `test`/`live` deploy while `activeByEnv[UPSTREAM[env]]` is non-empty (`UPSTREAM`: test <- dev, live <- test); `activeByEnv` = latest poll's `active`, `syncButtons()` runs after every successful poll.
-- Lock refresh: `reload(key)` also calls `refreshLock(key)`; every `LOCK_POLL_MS` (60s) a successful poll refreshes lock status of idle cards (see `mem:dom/DOM_DASHBOARD_SITE_LOCK`).
-- Webview: `media/main.js:pollWorkflows`, scheduled by `startWorkflowPolling` after `loadSite`; skips a tick while a poll is in flight, `document.hidden`, or no `state.site`.
-- Cadence: self-scheduling `setTimeout` chain (`scheduleWorkflowPoll`, single timer) — `WORKFLOW_POLL_MS` = 5000ms while any workflow is active (`anyActive`), any card is watched, or any card has class `busy`; `WORKFLOW_IDLE_POLL_MS` = 15000ms otherwise (`workflowPollDelay`; constants `media/main.js:638-639`). First tick 5000ms after start. `visibilitychange` to visible → clear timer, poll immediately, reschedule (`:726-731`).
-- Card env: `cardEnv(key)` — dev card → `state.devEnv` (dev or selected multidev), test/live → key.
-- Watch start: card idle (not busy, not watched) and `active[env]` non-empty → `watching[key] = env`, `setBusy(key, true)`, spinner `<names> running on <env>…`.
-- Watch end: first poll with no active workflow on the watched env, or dev-card env changed → clear watch, `setBusy(false)`, clear status, `syncButtons()`, reload via the local `reload(key)` helper (`refreshDev` / `refreshPending`, then `refreshDownstream(key)`).
-- A card busy with its OWN operation is never taken over — its own `waitForEnv` already drives its spinner.
-- Poll error → `fail(err)` on every idle, unwatched card.
-
-### Settle detection (finished id)
-
-- Response carries `finished` = `{ <env>: <id of newest terminal workflow by finished_at> }` (`src/api.js:226-239`). Webview keeps `lastFinished` (env→id) + `baselined`; both updated at the end of every successful poll (`media/main.js:696-697`).
-- First successful poll only records the baseline — NO refresh.
-- Later polls (`media/main.js:686-692`): `baselined`, card idle (not watching, not busy), no active workflow on its env, and `finished[cardEnv(key)] !== lastFinished[cardEnv(key)]` → `reload(key)` (card reload + `refreshDownstream`). A changed id fires even when the workflow started and ended between two polls (never seen as active).
-- Skip a key whose watch ended this poll (no double refresh).
-- Covers: workflows that start+finish between two polls (5s busy / 15s idle); workflows that ran while `document.hidden` (baseline survives hidden ticks; first visible poll catches it); failed/aborted runs.
-- Poll error leaves the baseline unchanged.
-- A card busy with its own op is NOT refreshed by this path.
-- Accepted: one redundant refresh possible after a card's own op when no poll fell between workflow end and op settle.
 
 ## Downstream Refresh (`media/main.js`)
 

@@ -10,34 +10,39 @@ obligations:
 
 # Memory Maintenance
 
-## Discovery Model
+## Add/Update Threshold
 
-- Core principle: progressive discovery through references, building a graph of memories.
-- Initially, agents are provided with the list of all memories (names only).
-- Agents should read `mem:core` as the top-level entry point (graph root).
-  This memory should contain references to other memories covering major project domains.
-  The referenced memories shall, in turn, shall contain references to even more specific memories, and so on.
-  The depth of the graph shall depend on the project complexity.
-- Use topics/folders to group related memories in order to make the content structure explicit.
-  Folders can mirror project structure (e.g. modules like frontend/backend) or topics like debugging, architecture, etc.
-- Memory references must use a mem: prefix inside backticks, e.g. `mem:frontend/core`.
-  The surrounding text should clearly indicate when to read the memory/which content to expect.
-  The text should provide more precise guidance than the memory name alone,
-  i.e. avoid a reference like "frontend debugging: `mem:frontend/debugging` and instead make clear which aspects of frontend debugging are covered.
-- Memories themselves should not contain information about when to read them; this is the responsibility of the referring memory.
+| Case | Action |
+| ---- | ------ |
+| Stable, non-obvious project convention that avoids complex rediscovery | Add or update the memory |
+| Quick-read fact; generic language/framework knowledge; one-off task note; volatile line-level detail; behavior likely to change soon | Do NOT add |
 
 ## Style
 
-Dense agent notes, not prose docs. Prefer invariants, terse bullets.
-Avoid obvious context, rationale, and examples unless they prevent likely mistakes.
-Keep guidance durable and generalizable, not task-local.
+| Rule | Detail |
+| ---- | ------ |
+| Form | Dense agent notes, not prose docs; invariants and terse bullets |
+| Cut | Obvious context, rationale and examples, unless they prevent a likely mistake |
+| Scope | Durable and generalizable guidance, not task-local |
 
-## Add/update threshold
+## Discovery Model
 
-Add or update memories only with stable, non-obvious project conventions that avoid complex rediscovery in the future.
-Do not add: quick-read facts; generic language/framework knowledge; one-off task notes; volatile line-level details; behavior likely to change soon.
+Build a graph of memories: progressive discovery through references. Agents start with the list of all memory names only.
+
+| Rule | Detail |
+| ---- | ------ |
+| Entry point | Read `mem:core` first (graph root) |
+| Root content | `mem:core` references the memories covering major project domains |
+| Depth | Each referenced memory references more specific memories; set depth by project complexity |
+| Grouping | Group related memories in topics/folders; folders mirror project structure (e.g. frontend/backend modules) or topics (e.g. debugging, architecture) |
+| Reference syntax | Write every memory reference with a `mem:` prefix inside backticks, e.g. `mem:frontend/core` |
+| Reference text | State when to read the memory and which content to expect; give more precise guidance than the memory name alone |
+| Bad reference | Do NOT write "frontend debugging: `mem:frontend/debugging`"; state which aspects of frontend debugging are covered |
+| Read-when info | Do NOT put "when to read me" information in a memory itself; the referring memory owns it |
 
 ## Maintenance Actions
 
-- Renaming memories: References are updated automatically if handled via Serena's memory rename tool.
-- Checking for stale memories (e.g. after deletion): Call `serena memories check` for a report.
+| Action | How |
+| ------ | --- |
+| Rename memories | Use Serena's memory rename tool; it updates references automatically |
+| Check for stale memories (e.g. after deletion) | Call `serena memories check` for a report |

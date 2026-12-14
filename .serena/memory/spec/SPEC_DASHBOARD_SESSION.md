@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_SESSION
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_SESSION**
-
-[new-memory-justified: scenario-coverage tracking for tests/specs/dashboard-session.feature; distinct from dom/feature memories]
-
----
 name: Dashboard Session Spec Coverage
-description: Coverage map for Terminus login gate, site resolution and multidev environment listing scenarios (tests/specs/dashboard-session.feature).
+description: Coverage map for Terminus login gate, site resolution and multidev environment listing scenarios (tests/specs/dashboard-session.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

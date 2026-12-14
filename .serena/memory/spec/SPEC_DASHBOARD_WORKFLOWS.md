@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_WORKFLOWS
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_WORKFLOWS**
-
-[new-memory-justified: task requires one spec/SPEC_DASHBOARD_<SLUG> coverage-map memory per feature file, distinct in type and purpose from the existing dom/DOM_DASHBOARD_WORKFLOW_POLLING behavior memory — this tracks Gherkin scenario -> test coverage status, not domain behavior]
-
----
 name: Dashboard Workflows Spec Coverage
-description: Coverage map for waitForEnv workflow-polling scenarios (tests/specs/dashboard-workflows.feature).
+description: Coverage map for waitForEnv workflow-polling scenarios (tests/specs/dashboard-workflows.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

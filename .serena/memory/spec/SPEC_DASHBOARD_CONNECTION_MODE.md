@@ -1,17 +1,6 @@
 ---
-name: SPEC_DASHBOARD_CONNECTION_MODE
-description: TODO — one sentence describing what this memory is about.
-metadata:
-  type: spec
----
-
-**SPEC_DASHBOARD_CONNECTION_MODE**
-
-[new-memory-justified: task requires one spec/SPEC_DASHBOARD_<SLUG> coverage-map memory per feature file, distinct in type and purpose from the existing dom/DOM_DASHBOARD_* behavior memories — this tracks Gherkin scenario -> test coverage status, not domain behavior]
-
----
 name: Dashboard Connection Mode Spec Coverage
-description: Coverage map for SFTP/Git mode toggle and SFTP commit scenarios (tests/specs/dashboard-connection-mode.feature).
+description: Coverage map for SFTP/Git mode toggle and SFTP commit scenarios (tests/specs/dashboard-connection-mode.feature) — scenario to test-file status.
 metadata:
   type: spec
 ---

@@ -4,12 +4,35 @@ description: Test runner, verification approach, and task-completion checklist f
 paths:
   - tests/**
 obligations:
-  - <fill in: 1-2 imperative, concrete rules this memory imposes, or replace with "obligations: []" if none>
+  - "NEVER use test.fixme() or test.skip(); 100% scenario coverage required."
+  - "NEVER assert.deepEqual an object built inside media/main.js (jsdom realm) against a test-file literal; compare fields individually."
+  - "NEVER mutate src/ or media/ to prove a test can fail; mutate a copy in the OS tmp dir and load that."
+  - "Run project scripts from the project root: npm test (node:test, stubbed runner, no Terminus); node --check <file> for a syntax check."
+  - "Read FEATURE_TESTS before running tests; swe_pre_bash_test_gate.py blocks test runners until .serena/streams/.test_feature_{session_id} exists."
+  - "One .feature file per logical feature area in tests/specs/, named [feature-key]-[slug].feature; author with /swe-gherkin-spec, TDD with /swe-gherkin-dev."
+  - "Cover happy path, errors, edge cases and state transitions; map each Given/When/Then step 1:1 to a test assertion."
+  - "Keep a SPEC_[KEY]_[SLUG] memory per Gherkin spec tracking coverage status."
+  - "Prompt specs at feature onboarding, enforce at WF_ARCH_REVIEW; at WF_VERIFY check whether existing specs need new scenarios."
+  - "Name tests `<spec slug> › <Scenario title>` matching tests/specs/dashboard-*.feature; stub Terminus, no live calls."
+  - "Use tests/helpers/vscode-stub.js for src/panel tests, tests/helpers/webview.js (jsdom) for media/main.js; keep the webview helper generic over types."
+  - "Answer the remotes handshake in hand-written webview tests with replyRemotes; boot() accepts remote options."
+  - "Keep tests in tests/*.test.js, helpers in tests/helpers/, specs in tests/specs/."
 metadata:
   type: feature
 ---
 
 # FEATURE_TESTS - Test Suite
+
+## Rules
+
+- NEVER use `test.fixme()` or `test.skip()`; 100% scenario coverage required.
+- NEVER `assert.deepEqual` an object built inside `media/main.js` (jsdom realm) against a test-file literal; prototypes differ across realms and the assert fails. Compare fields individually.
+- NEVER mutate `src/` or `media/` to prove a test can fail; mutate a copy in the OS tmp dir and load that.
+- ALWAYS use project scripts; run all commands from the project root.
+- Read FEATURE_TESTS before running tests; the test gate blocks runners until it is read.
+- Stub Terminus in tests; make no live calls.
+- Name tests `<spec slug> › <Scenario title>` matching `tests/specs/dashboard-*.feature`.
+- Answer the remotes handshake in hand-written webview tests with `replyRemotes`; `boot()` accepts remote options.
 
 ## Feature Overview
 
@@ -23,8 +46,6 @@ metadata:
 
 ## Running Tests
 
-**ALWAYS use project scripts. All commands run from the project root.**
-
 ```bash
 npm test          # node:test unit tests, stubbed runner — no Terminus needed
 node --check …    # syntax check for a single file
@@ -32,17 +53,13 @@ node --check …    # syntax check for a single file
 
 ### Test Gate
 
-The test gate hook (`swe_pre_bash_test_gate.py`) **blocks** direct test runner
-commands until this memory has been read in the current session.
+- The test gate hook (`swe_pre_bash_test_gate.py`) **blocks** direct test runner commands until this memory has been read in the current session.
 
-**How it works:**
-
-1. `swe_pre_bash_test_gate.py` intercepts Bash commands matching test patterns
-2. Checks for sentinel file: `.serena/streams/.test_feature_{session_id}`
-3. If missing -> **blocks** with instruction to read FEATURE_TESTS
-4. When FEATURE_TESTS is read, `swe_post_read_state.py` calls
-   `create_feature_sentinel(session_id, 'test')` which creates the sentinel
-5. Subsequent test commands pass instantly (file existence check)
+1. `swe_pre_bash_test_gate.py` intercepts Bash commands matching test patterns.
+2. It checks for sentinel file: `.serena/streams/.test_feature_{session_id}`.
+3. If missing -> **blocks** with instruction to read FEATURE_TESTS.
+4. When FEATURE_TESTS is read, `swe_post_read_state.py` calls `create_feature_sentinel(session_id, 'test')`, which creates the sentinel.
+5. Subsequent test commands pass instantly (file existence check).
 
 ## Gherkin BDD Specs
 
@@ -57,16 +74,15 @@ Gherkin `.feature` files define testable behavioral specifications using Given/W
 
 ### Workflow Integration
 
-- **New features**: Gherkin specs are prompted during `/swe-feature-onboard` and enforced at `WF_ARCH_REVIEW`
-- **Feature additions**: `WF_VERIFY` checks if existing specs need new scenarios for changed behavior
-- **Spec memories**: Each spec creates a `SPEC_[KEY]_[SLUG]` memory tracking coverage status
+- **New features**: prompt Gherkin specs during `/swe-feature-onboard`; enforce at `WF_ARCH_REVIEW`.
+- **Feature additions**: at `WF_VERIFY` check if existing specs need new scenarios for changed behavior.
+- **Spec memories**: each spec creates a `SPEC_[KEY]_[SLUG]` memory tracking coverage status.
 
 ### Convention
 
-- One `.feature` file per logical feature area
-- Scenarios cover happy path, error cases, edge cases, and state transitions
-- Each Given/When/Then step maps 1:1 to a test assertion
-- No `test.fixme()` or `test.skip()` — 100% coverage required
+- One `.feature` file per logical feature area.
+- Scenarios cover happy path, error cases, edge cases, and state transitions.
+- Each Given/When/Then step maps 1:1 to a test assertion.
 
 ## Scope Definition
 
@@ -100,8 +116,3 @@ Gherkin `.feature` files define testable behavioral specifications using Given/W
 | Harness smoke test | `tests/harness.test.js`| Boots `tests/helpers/webview.js` against current `media/main.js` and asserts dev/test/live cards render — proves the harness works, not scenario coverage |
 | Message router     | `tests/panel.test.js`  | `DashboardViewProvider.handle/route/html` with a fake recording `api` and stubbed `vscode` via `tests/helpers/vscode-stub.js`; asserts no `showWarningMessage` |
 | Webview UI         | `tests/webview.test.js`| Webview UI behavior (inline confirms, payloads, poll, statuses) via `tests/helpers/webview.js` (jsdom) |
-
-## Gotchas
-
-- NEVER `assert.deepEqual` an object built inside `media/main.js` (jsdom realm) against a test-file literal — prototypes differ across realms and the assert fails. Compare fields individually.
-- NEVER mutate `src/` or `media/` to prove a test can fail — mutate a copy in the OS tmp dir and load that.
