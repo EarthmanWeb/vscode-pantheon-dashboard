@@ -3,6 +3,7 @@ node_modules/
 .DS_Store
 .env
 .env.*
+.envrc
 
 # SWE workflow engine
 .serena/cwe-bypass.json
@@ -25,3 +26,5 @@ node_modules/
 .serena/po_stop_order_*.json
 .serena/cwe-po.json
 .claude/worktrees/
+# PO charter holds a local absolute path
+.serena/memory/po/
