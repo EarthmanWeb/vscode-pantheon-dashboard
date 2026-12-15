@@ -40,6 +40,8 @@ button.icon:hover:not(:disabled) {
 }
 
 .h2-actions {
+  flex-shrink: 0;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -152,6 +154,8 @@ main {
 
 .card h2 {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: space-between;
   align-items: center;
   margin: 0;
@@ -246,14 +250,27 @@ textarea {
   right: 3px;
 }
 
-.remote {
+/* Env and remote selectors share the dev card's title row; 118px is both
+   56px floors plus the gap, below which the actions wrap under them. */
+.h2-selects {
   display: flex;
-  align-items: center;
+  flex: 1 1 118px;
   gap: 6px;
+  min-width: 0;
+}
+
+.h2-selects > span,
+#dev-remote,
+#dev-env {
+  min-width: 56px;
+}
+
+/* 30px under the content width; the 56px floor keeps "dev" readable. */
+#dev-env {
+  width: calc-size(auto, max(size - 30px, 56px));
 }
 
 /* author display:flex beats the UA [hidden] rule — restore it */
-.remote[hidden],
 .commitbox[hidden] {
   display: none;
 }
