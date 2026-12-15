@@ -254,7 +254,10 @@
       <main>
         <section class="card" id="card-dev">
           <h2>
-            <select id="dev-env"><option value="dev" selected>dev</option></select>
+            <span class="h2-selects">
+              <select id="dev-env"><option value="dev" selected>dev</option></select>
+              <span id="dev-remotebox" hidden><select id="dev-remote" title="Git remote" aria-label="Git remote"></select></span>
+            </span>
             <span class="h2-actions"><span class="badge" id="dev-badge"></span>${actions('dev')}</span>
           </h2>
           ${confirmPanel('dev')}
@@ -262,7 +265,6 @@
             <button data-mode="sftp">SFTP</button>
             <button data-mode="git">Git</button>
           </div>
-          <label class="remote" id="dev-remotebox" hidden>Remote <select id="dev-remote"></select></label>
           <div class="status" id="dev-status"></div>
           <div class="commitbox" id="dev-commitbox" hidden>
             <textarea id="dev-message" rows="3" placeholder="Commit message"></textarea>

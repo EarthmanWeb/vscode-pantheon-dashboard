@@ -41,7 +41,7 @@ Hub: `mem:dom/DOM_DASHBOARD_COMMITS`.
 | Route `'remotes'` | `src/panel.js:handle` case `'remotes'` | Returns `{ type: 'remotes', remotes, remote }`; `remote = workspaceState.get('pantheonDashboard.remote.<site>', 'origin')` — a saved name missing from `remotes` is returned as-is |
 | Route `'setRemote'` | `src/panel.js:handle` case `'setRemote'` | `workspaceState.update('pantheonDashboard.remote.<site>', msg.remote)`; returns `{ type: 'remote', remote }` |
 | Key | `src/panel.js:DashboardViewProvider.remoteKey(site)` | `pantheonDashboard.remote.<site>` — sites never collide |
-| Selector | `media/main.js` skeleton `#dev-remotebox` / `#dev-remote` | Shown only in Git mode (`applyMode`); disabled with the card while busy (`setBusy`) |
+| Selector | `media/main.js` skeleton `#dev-remotebox` / `#dev-remote` | On the dev card title row, right of `#dev-env` (`.h2-selects`); no visible label (`title`/`aria-label` "Git remote"). Shown only in Git mode (`applyMode`); disabled with the card while busy (`setBusy`). `media/main.css`: `#dev-env` is content width minus 30px, both selects floor at 56px (`calc-size`, Chromium 129+; older keeps content width) |
 | Load | `media/main.js:loadRemotes` | Called by `refreshDev` in Git mode before every unpushed check; sets `state.remotes`/`state.remote`; a saved remote missing from the list is kept selected as `<r> (missing)` so the host's guard error shows in `#dev-status` |
 | Change | `media/main.js:selectRemote` | Closes the dev confirm, sends `setRemote`, sets `state.remote`, then `refreshDev()` (re-reads remotes, fetches and re-checks unpushed against the new remote) |
 
